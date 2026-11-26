@@ -391,6 +391,19 @@ StoreWindowWidget
       text-auto-resize: true
       text-wrap: true
 
+    HorizontalScrollBar
+      id: quantityScroll
+      anchors.top: lblPrice.bottom
+      anchors.left: lblPrice.left
+      anchors.right: lblPrice.right
+      margin-top: 6
+      show-value: true
+      minimum: 1
+      maximum: 100
+      step: 1
+      visible: false
+      @onValueChange: modules.game_store.onQuantityChange(self:getValue())
+
   UIWidget
     id: transferHistory
     image-source: history_container

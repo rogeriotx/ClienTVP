@@ -8,6 +8,8 @@ local CS_SHOP_CLIENTSIDE, CS_SHOP_SERVERSIDE = 202, 203
 local WEBSITE_GETCOINS = "https://ravenor.online/account/store"
 local PLAYER_GENDER = 0
 local lastCategoryIndex = 1 -- categoria aberta; mantida quando o servidor reenvia a store
+local OFFER_TYPE_MOUNT = 11
+local currentProduct, currentAmount = nil, 1 -- oferta aberta no painel e quantidade escolhida
 
 -- Reddington special check
 local function formatNumbers(number)
@@ -224,12 +226,25 @@ function init()
 			item:setVisible(false)
 
 		elseif product.type == 1 then
+			-- caixa no tamanho padrao (a de outfit e menor e deixava a descricao por cima da barra de quantidade)
+			offerBox:setSize({width = 96, height = 96 })
+			btnBuy:setMarginTop(15)
+			lblName:setMarginLeft(140)
 			item:setVisible(true)
 
 			item:setItemId(product.clientId)
 
 			outfit:setVisible(false)
 			image:setVisible(false)
+		elseif product.type == OFFER_TYPE_MOUNT then
+			offerBox:setSize({width = 96, height = 96 })
+			btnBuy:setMarginTop(15)
+			lblName:setMarginLeft(140)
+			outfit:setVisible(true)
+			outfit:setAnimate(true)
+			outfit:setOutfit({type = product.lookType})
+			image:setVisible(false)
+			item:setVisible(false)
 			--Not Outfit Offer:
 		else
 			local productImage = product.image and product.image[1]
@@ -266,24 +281,20 @@ function init()
 			end
 		end
 		
-		panel:getChildById('btnBuy'):setText("Buy")
-		panel:getChildById('lblPrice'):setText(formatNumbers(product.price))
 		panel:getChildById('lblDescription'):setText(product.description)
 
-		if (getCoinsBalance() < product.price) then
-			panel:getChildById('lblPrice'):setColor("#d33c3c")
-			panel:getChildById('btnBuy'):disable()
+		-- quantidade: so ofertas de item que o servidor marcou com maxAmount
+		currentProduct = product
+		currentAmount = 1
+		local quantity = panel:getChildById('quantityScroll')
+		if product.maxAmount and product.maxAmount > 1 then
+			quantity:setMaximum(product.maxAmount)
+			quantity:setValue(1)
+			quantity:setVisible(true)
 		else
-			panel:getChildById('lblPrice'):setColor("white")
-			panel:getChildById('btnBuy'):enable()
+			quantity:setVisible(false)
 		end
-
-		if product.type == 3 then
-			if product.have then
-				panel:getChildById('btnBuy'):disable()
-				panel:getChildById('btnBuy'):setText("Already own this")
-			end
-		end
+		refreshBuyPrice()
 		
 		panel:getChildById('btnBuy').onClick = function(widget)
 			if acceptWindow then
@@ -294,15 +305,13 @@ function init()
 				return openChangeNameWindow(product)
 			end
 
+			local amount = currentAmount
+			local total = product.price * amount
 			local acceptFunc = function()
 				local unformatted = coinBalance:getText():gsub(',', '')
 				local balanceInfo = tonumber(unformatted)
-				if balanceInfo >= product.price then
-					if (product.type == 3) then
-						sendAction("buyItem", {name = product.name, price = product.price})
-					else
-						sendAction("buyItem", {name = product.name, price = product.price})
-					end
+				if balanceInfo >= total then
+					sendAction("buyItem", {name = product.name, price = product.price, amount = amount})
 					
 					if acceptWindow then
 						resetAllWidgetOpacity(acceptWindow)
@@ -320,7 +329,9 @@ function init()
 		
 			local cancelFunc = function() resetAllWidgetOpacity(acceptWindow) acceptWindow:destroy() acceptWindow = nil end
 			acceptWindow = displayGeneralBox(
-			tr('Confirmation of Purchase'), 'Do you want to buy the product "'..product.name..'"?', { 
+			tr('Confirmation of Purchase'), amount > 1
+				and string.format('Do you want to buy %dx "%s" for %s coins?', amount, product.name, formatNumbers(total))
+				or 'Do you want to buy the product "'..product.name..'"?', { 
 				{text=tr('Cancel'), callback=cancelFunc},
 				{text=tr('Buy'), callback=acceptFunc},
 				anchor=AnchorHorizontalCenter 
@@ -329,6 +340,36 @@ function init()
 			acceptWindow:lock()
 		end
 	end  
+end
+
+-- Preco total (preco x quantidade), cor e estado do botao Comprar da oferta aberta
+function refreshBuyPrice()
+	local product = currentProduct
+	if not product then return end
+	local panel = window:getChildById('panelItem')
+	local btnBuy = panel:getChildById('btnBuy')
+	local lblPrice = panel:getChildById('lblPrice')
+	local total = product.price * currentAmount
+
+	btnBuy:setText(currentAmount > 1 and string.format("Buy %dx", currentAmount) or "Buy")
+	lblPrice:setText(formatNumbers(total))
+	if getCoinsBalance() < total then
+		lblPrice:setColor("#d33c3c")
+		btnBuy:disable()
+	else
+		lblPrice:setColor("white")
+		btnBuy:enable()
+	end
+
+	if (product.type == 3 or product.type == OFFER_TYPE_MOUNT) and product.have then
+		btnBuy:disable()
+		btnBuy:setText("Already own this")
+	end
+end
+
+function onQuantityChange(value)
+	currentAmount = math.max(1, tonumber(value) or 1)
+	refreshBuyPrice()
 end
 
 function terminate()
@@ -528,6 +569,12 @@ local function createProductRow(store, product)
 
 		outfit:setVisible(false)
 		image:setVisible(false)
+	elseif product.type == OFFER_TYPE_MOUNT then
+		outfit:setVisible(true)
+		outfit:setAnimate(true)
+		outfit:setOutfit({type = product.lookType})
+		image:setVisible(false)
+		item:setVisible(false)
 	else
 		local productImage = product.image and product.image[1]
 		if productImage then
