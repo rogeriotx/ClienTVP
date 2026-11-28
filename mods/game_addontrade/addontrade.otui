@@ -185,9 +185,11 @@ MainWindow
 
     VerticalScrollBar
       id: requirementsScroll
-      anchors.top: requirements.top
-      anchors.bottom: requirements.bottom
+      anchors.top: requirementsTitle.bottom
+      anchors.bottom: status.top
       anchors.right: parent.right
+      margin-top: 4
+      margin-bottom: 8
       margin-right: 8
       step: 50
       pixels-scroll: true
