@@ -124,6 +124,7 @@ channelsHistory = {}
 currentMessageIndex = 0
 ignoreNpcMessages = false
 defaultTab = nil
+serverTab = nil
 violationsChannelId = nil
 violationWindow = nil
 violationReportTab = nil
@@ -473,7 +474,7 @@ function load()
 end
 
 function onTabChange(tabBar, tab)
-    if tab == defaultTab then
+    if tab == defaultTab or tab == serverTab then
         consolePanel:getChildById('closeChannelButton'):disable()
         consolePanel:getChildById('closeChannelButton'):setVisible(false)
         consolePanel.consoleTextEdit:setColor("#dfe0dd")
@@ -496,6 +497,8 @@ function clear()
 
     consoleTabBar:removeTab(defaultTab)
     defaultTab = nil
+    if serverTab then consoleTabBar:removeTab(serverTab) end
+    serverTab = nil
 
     local npcTab = consoleTabBar:getTab('NPCs')
     if npcTab then
@@ -624,7 +627,7 @@ end
 function removeTab(tab)
     if type(tab) == 'string' then tab = consoleTabBar:getTab(tab) end
 
-    if tab == defaultTab then return end
+    if tab == defaultTab or tab == serverTab then return end
 
     if tab == violationReportTab then
         g_game.cancelRuleViolation()
@@ -1265,7 +1268,7 @@ function processChannelTabMenu(tab, mousePos, mouseButton)
     local worldName = g_game.getWorldName()
     local characterName = g_game.getCharacterName()
     channelName = tab:getText()
-    if tab ~= defaultTab then
+    if tab ~= defaultTab and tab ~= serverTab then
         menu:addOption(tr('Close'), function() removeTab(channelName) end)
         
         -- menu:addOption(tr('Show Server Messages'), function() --[[TODO]] end)
@@ -1483,7 +1486,7 @@ function sendMessage(message, tab)
 
     -- when talking on server log, the message goes to default channel
     local name = tab:getText()
-    if tab == getRuleViolationsTab() then
+    if tab == serverTab or tab == getRuleViolationsTab() then
         tab = defaultTab
         name = defaultTab:getText()
     end
@@ -2184,6 +2187,7 @@ function online()
     forceIgnoreFocus = 0
     
     defaultTab = addTab(tr('Default'), true)
+    serverTab = addTab(tr('Server Log'), false)
 
     if g_game.getClientVersion() >= 820 then
         local tab = addTab("NPCs", false)
