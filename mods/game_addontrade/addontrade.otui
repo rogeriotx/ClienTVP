@@ -1,0 +1,226 @@
+AddonOutfitTile < UIButton
+  size: 62 62
+  background-color: #303030
+  border-width: 1
+  border-color: #555555
+
+  $hover:
+    border-color: #d0a04a
+    background-color: #39342a
+
+  $checked:
+    border-width: 2
+    border-color: #35c94a
+    background-color: #23452a
+
+  UICreature
+    id: creature
+    size: 58 58
+    anchors.centerIn: parent
+    phantom: true
+
+  UIWidget
+    id: ownedMark
+    size: 14 14
+    anchors.top: parent.top
+    anchors.right: parent.right
+    margin-top: 3
+    margin-right: 3
+    phantom: true
+    font: verdana-9px-bold
+    text-align: center
+    color: #55ff55
+
+AddonTab < Button
+  size: 150 24
+
+  $on:
+    image-color: #35c94a
+    color: #ffffff
+
+AddonRequirementCard < UIWidget
+  size: 172 44
+  background-color: #242424
+  border-width: 1
+  border-color: #505050
+
+  $hover:
+    background-color: #302b22
+    border-color: #d0a04a
+
+  Item
+    id: item
+    size: 32 32
+    anchors.left: parent.left
+    anchors.verticalCenter: parent.verticalCenter
+    margin-left: 6
+    virtual: true
+    phantom: true
+
+  Label
+    id: name
+    anchors.left: item.right
+    anchors.right: parent.right
+    anchors.top: parent.top
+    margin-left: 6
+    margin-right: 4
+    margin-top: 7
+    font: verdana-9px
+    color: #dddddd
+    phantom: true
+
+  Label
+    id: count
+    anchors.left: name.left
+    anchors.right: parent.right
+    anchors.top: name.bottom
+    margin-top: 3
+    font: verdana-9px
+    color: #ff7777
+    phantom: true
+
+MainWindow
+  id: addonTradeWindow
+  !text: tr('Addons')
+  size: 600 580
+  @onEscape: modules.game_addontrade.close()
+
+  Label
+    id: subtitle
+    anchors.top: parent.top
+    anchors.left: parent.left
+    anchors.right: parent.right
+    height: 18
+    color: #f0d27a
+    font: verdana-11px-rounded
+    text-align: center
+    text: Select an outfit and an addon to see the required items
+
+  Panel
+    id: tiles
+    anchors.top: subtitle.bottom
+    anchors.horizontalCenter: parent.horizontalCenter
+    margin-top: 8
+    size: 545 131
+    layout:
+      type: grid
+      cell-size: 62 62
+      cell-spacing: 7
+      num-columns: 8
+      flow: true
+
+  Panel
+    id: details
+    anchors.top: tiles.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.bottom: closeButton.top
+    margin-top: 10
+    margin-bottom: 8
+    background-color: #202020
+    border-width: 1
+    border-color: #555555
+
+    UICreature
+      id: preview
+      size: 76 76
+      anchors.top: parent.top
+      anchors.left: parent.left
+      margin-top: 8
+      margin-left: 14
+
+    Label
+      id: outfitName
+      anchors.top: parent.top
+      anchors.left: preview.right
+      anchors.right: parent.right
+      margin-top: 12
+      margin-left: 14
+      height: 18
+      color: #f0d27a
+      font: verdana-11px-rounded
+
+    AddonTab
+      id: firstTab
+      anchors.top: outfitName.bottom
+      anchors.left: outfitName.left
+      margin-top: 10
+      @onClick: modules.game_addontrade.selectAddon(1)
+
+    AddonTab
+      id: secondTab
+      anchors.top: firstTab.top
+      anchors.left: firstTab.right
+      margin-left: 8
+      @onClick: modules.game_addontrade.selectAddon(2)
+
+    Label
+      id: requirementsTitle
+      anchors.top: preview.bottom
+      anchors.left: parent.left
+      anchors.right: parent.right
+      margin-top: 6
+      margin-left: 14
+      height: 18
+      color: #d0d0d0
+      font: verdana-11px-rounded
+      text: Required Items
+
+    ScrollablePanel
+      id: requirements
+      anchors.top: requirementsTitle.bottom
+      anchors.left: parent.left
+      anchors.right: requirementsScroll.left
+      anchors.bottom: status.top
+      margin-top: 4
+      margin-left: 14
+      margin-bottom: 8
+      vertical-scrollbar: requirementsScroll
+      layout:
+        type: grid
+        cell-size: 172 44
+        cell-spacing: 6
+        num-columns: 3
+        flow: true
+
+    VerticalScrollBar
+      id: requirementsScroll
+      anchors.top: requirements.top
+      anchors.bottom: requirements.bottom
+      anchors.right: parent.right
+      margin-right: 8
+      step: 50
+      pixels-scroll: true
+
+    Label
+      id: status
+      anchors.left: parent.left
+      anchors.right: purchase.left
+      anchors.verticalCenter: purchase.verticalCenter
+      margin-left: 14
+      margin-right: 10
+      height: 16
+      color: #ff7777
+      text-auto-resize: false
+
+    Button
+      id: purchase
+      text: Purchase
+      size: 140 28
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      margin-right: 12
+      margin-bottom: 10
+      image-color: green
+      @onClick: modules.game_addontrade.purchase()
+
+      $disabled:
+        image-color: #777777
+
+  Button
+    id: closeButton
+    text: Close
+    size: 70 23
+    anchors.bottom: parent.bottom
+    anchors.horizontalCenter: parent.horizontalCenter
+    @onClick: modules.game_addontrade.close()

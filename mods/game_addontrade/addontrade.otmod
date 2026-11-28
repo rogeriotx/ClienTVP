@@ -1,0 +1,10 @@
+Module
+  name: game_addontrade
+  description: Janela de addons do NPC (abre ao falar trade). Adaptado do Outfit Collection.
+  author: pbOT
+  website: None
+  sandboxed: true
+  autoload: true
+  scripts: [ addontrade ]
+  @onLoad: init()
+  @onUnload: terminate()
