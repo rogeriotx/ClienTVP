@@ -1382,11 +1382,15 @@ function Market.onMarketEnter(depotItems, offers, balance, vocation, items)
   -- set list of depot items
   information.depotItems = depotItems
 
-  for i = 1, #marketItems[MarketCategory.TibiaCoins] do
-    local item = marketItems[MarketCategory.TibiaCoins][i].displayItem
-    depotItems[item:getId()] = tibiaCoins
+  -- saldo de coins da conta so substitui o depot quando o servidor manda (0xDF, protocolos 10.80+);
+  -- no pbOT a tibia coin (8016) e item no depot e a contagem vem do proprio sendMarketEnter
+  if tibiaCoins > 0 then
+    for i = 1, #marketItems[MarketCategory.TibiaCoins] do
+      local item = marketItems[MarketCategory.TibiaCoins][i].displayItem
+      depotItems[item:getId()] = tibiaCoins
+    end
   end
-  
+
   -- update the items widget to match depot items
   if Market.isItemSelected() then
     local spriteId = selectedItem.item.marketData.tradeAs
