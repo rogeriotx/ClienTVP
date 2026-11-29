@@ -94,6 +94,15 @@ local function formatMoney(price)
 	return str
 end
 
+-- preco conforme a moeda: gold abreviado (formatMoney), demais com separador de milhar
+local function formatCurrencyPrice(currencyId, price)
+    local currency = Market.currencies[currencyId]
+    if currency and currency.type ~= "gold" then
+        return comma_value(price) .. " " .. (currency.name or "") .. "s"
+    end
+    return formatMoney(price)
+end
+
 local function getMarketVisualData(entry)
     if type(entry) ~= "table" then
         return 0, 0
@@ -1261,18 +1270,18 @@ function buyItem()
 
     local rowPrice = BuyNowWindow:getChildById("price")
     rowPrice:setText(
-        "Total Price: " .. formatMoney(Current.buyWidget.market_item.price * Current.buyWidget.market_item.count)
+        "Total Price: " .. formatCurrencyPrice(Current.buyWidget.market_item.currency, Current.buyWidget.market_item.price * Current.buyWidget.market_item.count)
     )
     if Current.buyWidget.market_item.currency == 1 then
         rowPrice:setText(
-            "Total Price: " .. formatMoney((Current.buyWidget.market_item.price) * Current.buyWidget.market_item.count)
+            "Total Price: " .. formatCurrencyPrice(Current.buyWidget.market_item.currency, (Current.buyWidget.market_item.price) * Current.buyWidget.market_item.count)
         )
     end
 
     rowScrollbar.onValueChange = function(self, value)
         rowItem:setItemCount(value)
         rowScrollbar:setText(value)
-        rowPrice:setText("Total Price: " .. formatMoney(value * Current.buyWidget.market_item.price))
+        rowPrice:setText("Total Price: " .. formatCurrencyPrice(Current.buyWidget.market_item.currency, value * Current.buyWidget.market_item.price))
     end
 
     local okButton = BuyNowWindow:getChildById("buttonOk")
@@ -1507,7 +1516,11 @@ function applyCurrencyStyle(widget, currencyId, price)
         local iconWidget = widget:getChildById("currencyIcon")
         if iconWidget then
             if currency.clientId and currency.clientId > 0 then
+                iconWidget:setImageSource("")
                 iconWidget:setItemId(currency.clientId)
+            elseif currency.image then
+                iconWidget:setItemId(0)
+                iconWidget:setImageSource(currency.image)
             end
         elseif currency.clientId and currency.clientId > 0 then
             widget:setItemId(currency.clientId)
@@ -2620,7 +2633,7 @@ function fulfillBuyOffer()
     rowScrollbar:setValue(1)
 
     local rowPrice = FulfillBuyOfferWindow:getChildById("price")
-    rowPrice:setText("Total Price: " .. comma_value(buy_offer.price * buy_offer.count))
+    rowPrice:setText("Total Price: " .. formatCurrencyPrice(buy_offer.currency, buy_offer.price * buy_offer.count))
     if buy_offer.currency == 1 then
         rowPrice:setText("Total Price: " .. comma_value((buy_offer.price) * buy_offer.count))
     end
@@ -2628,7 +2641,7 @@ function fulfillBuyOffer()
     rowScrollbar.onValueChange = function(self, value)
         rowItem:setItemCount(value)
         rowScrollbar:setText(value)
-        rowPrice:setText("Total Price: " .. comma_value(value * buy_offer.price))
+        rowPrice:setText("Total Price: " .. formatCurrencyPrice(buy_offer.currency, value * buy_offer.price))
         if buy_offer.currency == 1 then
             rowPrice:setText("Total Price: " .. comma_value((buy_offer.price) * value))
         end
