@@ -8,7 +8,7 @@ MessageSettings = {
   centerWhite     = { color = TextColors.white,  consoleTab='Server Log', screenTarget='middleCenterLabel', consoleOption='showEventMessagesInConsole' },
   bottomWhite     = { color = TextColors.white,  consoleTab='Server Log', screenTarget='statusLabel',       consoleOption='showEventMessagesInConsole' },
   status          = { color = TextColors.white,  consoleTab='Server Log', screenTarget='statusLabel',       consoleOption='showStatusMessagesInConsole' },
-  statusSmall     = { color = TextColors.white,                           screenTarget='statusLabel' },
+  statusSmall     = { color = TextColors.white,  consoleTab='Server Log', screenTarget='statusLabel' },
   private         = { color = TextColors.lightblue,                       screenTarget='privateLabel' }
 }
 
@@ -86,7 +86,9 @@ function displayMessage(mode, text)
 
   if msgtype == MessageSettings.none then return end
 
-  if msgtype.consoleTab ~= nil and (msgtype.consoleOption == nil or modules.client_options.getOption(msgtype.consoleOption)) then
+  -- Server Log recebe sempre (look, respostas de comandos, erros, status), como no Tibia;
+  -- as opcoes 'Show ... Messages in Console' so valem para as outras abas
+  if msgtype.consoleTab ~= nil and (msgtype.consoleTab == 'Server Log' or msgtype.consoleOption == nil or modules.client_options.getOption(msgtype.consoleOption)) then
     modules.game_console.addText(text, msgtype, tr(msgtype.consoleTab))
     --TODO move to game_console
   end
