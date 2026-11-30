@@ -24,23 +24,27 @@ function ProtocolGame:onExtendedOpcode(opcode, buffer)
   if callback then
     local status = buffer:sub(1,1) -- O - just one message, S - start, P - part, E - end
     local data = buffer:sub(2)
-    if status ~= "E" and status ~= "P" then
-      extendedJSONData[opcode] = ""
-    end
-    if status ~= "S" and status ~= "P" and status ~= "E" then
-      extendedJSONData[opcode] = buffer
-    else
+    local full
+    if status == "S" then
+      extendedJSONData[opcode] = data
+      return
+    elseif status == "P" or status == "E" then
+      -- parte sem inicio (perdeu o S): descarta
+      if not extendedJSONData[opcode] then return end
       extendedJSONData[opcode] = extendedJSONData[opcode] .. data
-    end
-    if status ~= "S" and status ~= "P" then
-      local json_status, json_data = pcall(function() return json.decode(extendedJSONData[opcode]) end)
+      if status == "P" then return end
+      full = extendedJSONData[opcode]
       extendedJSONData[opcode] = nil
-      if not json_status then
-        error("Invalid data in extended JSON opcode (" .. json_status .. "): " .. json_data)
-        return
-      end
-      callback(self, opcode, json_data)
+    else
+      -- mensagem unica: nao mexe numa mensagem em partes que ainda esta chegando no mesmo opcode
+      full = buffer
     end
+    local json_status, json_data = pcall(function() return json.decode(full) end)
+    if not json_status then
+      error("Invalid data in extended JSON opcode (" .. tostring(json_status) .. "): " .. tostring(json_data))
+      return
+    end
+    callback(self, opcode, json_data)
   end
 end
 

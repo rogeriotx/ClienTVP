@@ -17,6 +17,9 @@ autoFinishNextServerWalk = 0
 turnKeys = {}
 
 function elevationStep(playerTile, toTile) -- returns true or false for if the player can step
+  if not playerTile or not toTile then -- tile fora da area conhecida: deixa o autowalk/servidor decidir
+    return true
+  end
   if toTile:getElevation() >= (playerTile:getElevation() + 2) then
     return false
   else
@@ -274,6 +277,8 @@ function onCancelWalk(player, dir)
 end
 
 function walk(dir, ticks) 
+  -- gravacao (CAM): o teclado nao controla o personagem
+  if g_game.getCamPlayer() then return end
   lastManualWalk = g_clock.millis()
   local player = g_game.getLocalPlayer()
   if not player or g_game.isDead() or player:isDead() then
@@ -426,6 +431,7 @@ function walk(dir, ticks)
 end
 
 function turn(dir, repeated)
+  if g_game.getCamPlayer() then return end
   local player = g_game.getLocalPlayer()
   if player:isAutoWalking() then
     if lastStop + 100 < g_clock.millis() then

@@ -124,6 +124,7 @@ channelsHistory = {}
 currentMessageIndex = 0
 ignoreNpcMessages = false
 defaultTab = nil
+serverTab = nil
 violationsChannelId = nil
 violationWindow = nil
 violationReportTab = nil
@@ -131,6 +132,9 @@ ignoredChannels = {}
 filters = {}
 
 floatingMode = false
+local consoleInitEvent = nil
+local consoleInitAttempts = 0
+local consoleConnectionsInitialized = false
 
 local communicationSettings = {
     useIgnoreList = true,
@@ -142,30 +146,86 @@ local communicationSettings = {
     whitelistedPlayers = {}
 }
 
-function init()
-    connect(g_game, {
-        onTalk = onTalk,
-        onChannelList = onChannelList,
-        onOpenChannel = onOpenChannel,
-        onCloseChannel = onCloseChannel,
-        onChannelEvent = onChannelEvent,
-        onOpenPrivateChannel = onOpenPrivateChannel,
-        onOpenOwnPrivateChannel = onOpenOwnPrivateChannel,
-        onRuleViolationChannel = onRuleViolationChannel,
-        onRuleViolationRemove = onRuleViolationRemove,
-        onRuleViolationCancel = onRuleViolationCancel,
-        onRuleViolationLock = onRuleViolationLock,
-        onGameStart = online,
-        onGameEnd = offline
-    })
+local function setupConsolePanel()
+    local bottomPanel = modules.game_interface and
+                            modules.game_interface.getBottomPanel and
+                            modules.game_interface.getBottomPanel()
+    if not bottomPanel then
+        return false
+    end
 
-    consolePanel = g_ui.loadUI('console',
-                               modules.game_interface.getBottomPanel())
-                       .consolePanel
+    local consoleRootPanel = g_ui.loadUI('console', bottomPanel)
+    consolePanel = consoleRootPanel and
+                       (consoleRootPanel:getChildById('consolePanel') or
+                           consoleRootPanel.consolePanel or consoleRootPanel)
+    if not consolePanel then
+        return false
+    end
+
     consoleTextEdit = consolePanel:getChildById('consoleTextEdit')
     consoleContentPanel = consolePanel:getChildById('consoleContentPanel')
     consoleTabBar = consolePanel:getChildById('consoleTabBar')
+    if not consoleTextEdit or not consoleContentPanel or not consoleTabBar then
+        if consoleRootPanel then
+            consoleRootPanel:destroy()
+        end
+        consolePanel = nil
+        consoleTextEdit = nil
+        consoleContentPanel = nil
+        consoleTabBar = nil
+        return false
+    end
+
     consoleTabBar:setContentWidget(consoleContentPanel)
+    return true
+end
+
+local function scheduleConsoleInitRetry()
+    if consoleInitEvent then
+        removeEvent(consoleInitEvent)
+    end
+
+    consoleInitAttempts = consoleInitAttempts + 1
+    if consoleInitAttempts > 20 then
+        g_logger.error('Unable to initialize game_console for the current layout.')
+        return
+    end
+
+    consoleInitEvent = scheduleEvent(function()
+        consoleInitEvent = nil
+        if setupConsolePanel() then
+            init()
+        else
+            scheduleConsoleInitRetry()
+        end
+    end, 50)
+end
+
+function init()
+    if not consoleConnectionsInitialized then
+        connect(g_game, {
+            onTalk = onTalk,
+            onChannelList = onChannelList,
+            onOpenChannel = onOpenChannel,
+            onCloseChannel = onCloseChannel,
+            onChannelEvent = onChannelEvent,
+            onOpenPrivateChannel = onOpenPrivateChannel,
+            onOpenOwnPrivateChannel = onOpenOwnPrivateChannel,
+            onRuleViolationChannel = onRuleViolationChannel,
+            onRuleViolationRemove = onRuleViolationRemove,
+            onRuleViolationCancel = onRuleViolationCancel,
+            onRuleViolationLock = onRuleViolationLock,
+            onGameStart = online,
+            onGameEnd = offline
+        })
+        consoleConnectionsInitialized = true
+    end
+
+    if not consolePanel and not setupConsolePanel() then
+        scheduleConsoleInitRetry()
+        return
+    end
+
     channels = {}
 
     consolePanel.onDragEnter = onDragEnter
@@ -347,6 +407,11 @@ end
 function terminate()
     -- save_channels_history()
     save()
+    if consoleInitEvent then
+        removeEvent(consoleInitEvent)
+        consoleInitEvent = nil
+    end
+
     disconnect(g_game, {
         onTalk = onTalk,
         onChannelList = onChannelList,
@@ -362,6 +427,7 @@ function terminate()
         onGameEnd = offline,
         onChannelEvent = onChannelEvent
     })
+    consoleConnectionsInitialized = false
 
 
     local gameRootPanel = modules.game_interface.getRootPanel()
@@ -382,7 +448,9 @@ function terminate()
     consoleToggleChat = nil
     consoleTextEdit = nil
 
-    consolePanel:destroy()
+    if consolePanel then
+        consolePanel:destroy()
+    end
     consolePanel = nil
     ownPrivateName = nil
 
@@ -406,7 +474,7 @@ function load()
 end
 
 function onTabChange(tabBar, tab)
-    if tab == defaultTab then
+    if tab == defaultTab or tab == serverTab then
         consolePanel:getChildById('closeChannelButton'):disable()
         consolePanel:getChildById('closeChannelButton'):setVisible(false)
         consolePanel.consoleTextEdit:setColor("#dfe0dd")
@@ -429,6 +497,8 @@ function clear()
 
     consoleTabBar:removeTab(defaultTab)
     defaultTab = nil
+    if serverTab then consoleTabBar:removeTab(serverTab) end
+    serverTab = nil
 
     local npcTab = consoleTabBar:getTab('NPCs')
     if npcTab then
@@ -557,7 +627,7 @@ end
 function removeTab(tab)
     if type(tab) == 'string' then tab = consoleTabBar:getTab(tab) end
 
-    if tab == defaultTab then return end
+    if tab == defaultTab or tab == serverTab then return end
 
     if tab == violationReportTab then
         g_game.cancelRuleViolation()
@@ -1198,7 +1268,7 @@ function processChannelTabMenu(tab, mousePos, mouseButton)
     local worldName = g_game.getWorldName()
     local characterName = g_game.getCharacterName()
     channelName = tab:getText()
-    if tab ~= defaultTab then
+    if tab ~= defaultTab and tab ~= serverTab then
         menu:addOption(tr('Close'), function() removeTab(channelName) end)
         
         -- menu:addOption(tr('Show Server Messages'), function() --[[TODO]] end)
@@ -1416,7 +1486,7 @@ function sendMessage(message, tab)
 
     -- when talking on server log, the message goes to default channel
     local name = tab:getText()
-    if tab == getRuleViolationsTab() then
+    if tab == serverTab or tab == getRuleViolationsTab() then
         tab = defaultTab
         name = defaultTab:getText()
     end
@@ -2117,6 +2187,7 @@ function online()
     forceIgnoreFocus = 0
     
     defaultTab = addTab(tr('Default'), true)
+    serverTab = addTab(tr('Server Log'), false)
 
     if g_game.getClientVersion() >= 820 then
         local tab = addTab("NPCs", false)
@@ -2153,7 +2224,7 @@ function online()
         end, 250)
     end
     
-    scheduleEvent(function() consoleTabBar:selectTab(defaultTab) end, 300)
+    scheduleEvent(function() if defaultTab and consoleTabBar then consoleTabBar:selectTab(defaultTab) end end, 300)
 
     consolePanel:getChildById('closeChannelButton'):setVisible(false)
     consolePanel.sayModeButton:setVisible(true)

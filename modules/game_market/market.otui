@@ -33,6 +33,19 @@ MarketWindow < MainWindow
     anchors.top: parent.top
     anchors.right: parent.right
 
+  // pbOT: saldo de tibia coins da conta (o mesmo da store)
+  Label
+    id: coinBalanceLabel
+    font: verdana-11px-rounded
+    color: #bbbbbb
+    text-offset: 16 2
+    icon: /modules/game_store/assets/tibiaCoin
+    icon-align: left
+    anchors.top: parent.top
+    anchors.right: balanceLabel.left
+    margin-right: 14
+    !tooltip: tr('Tibia coins of your account (same balance as the store)')
+
   Button
     id: closeButton
     !text: tr('Close')

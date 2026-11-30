@@ -42,7 +42,7 @@ HeadlessMiniWindow
     image-source: /images/ui/button
     image-clip: 0 0 22 23
     image-border: 3
-    image-color: #75bfff
+    image-color: green
     padding: 0
     icon: /images/topbuttons/shop
 

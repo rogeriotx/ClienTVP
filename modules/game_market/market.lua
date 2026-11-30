@@ -45,6 +45,12 @@ selectedMyOffer = {}
 nameLabel = nil
 feeLabel = nil
 balanceLabel = nil
+coinBalanceLabel = nil -- pbOT: saldo de tibia coins da conta
+currencyList = nil -- pbOT: moeda da nova oferta
+minRarityList = nil -- pbOT: compra com rarity minima
+minTierList = nil -- pbOT: compra com tier minimo
+rarityFilterList = nil -- pbOT: filtro das ofertas
+tierFilterList = nil
 totalPriceEdit = nil
 piecePriceEdit = nil
 amountEdit = nil
@@ -86,6 +92,148 @@ tibiaCoins = 0
 
 loaded = false
 
+-- pbOT: moeda ------------------------------------------------------------
+local CURRENCY_OPTIONS = { [MarketCurrency.Gold] = 'Gold', [MarketCurrency.Coins] = 'Tibia Coins' }
+
+local function formatPrice(value, currency)
+  if currency == MarketCurrency.Coins then
+    return comma_value(value) .. ' tc'
+  end
+  return comma_value(value)
+end
+
+local function getCurrencyBalance(currency)
+  if currency == MarketCurrency.Coins then
+    return information.coins or 0
+  end
+  return information.balance or 0
+end
+
+local function getSelectedCurrency()
+  if not currencyList or not currencyList:getCurrentOption() then
+    return MarketCurrency.Gold
+  end
+  return currencyList:getCurrentOption().text == CURRENCY_OPTIONS[MarketCurrency.Coins] and MarketCurrency.Coins or MarketCurrency.Gold
+end
+
+local function isTibiaCoinSelected()
+  return selectedItem and selectedItem.item and selectedItem.item.marketData.tradeAs == MarketTibiaCoinId
+end
+
+-- tibia coin so e negociada por gold (como no 12.x); os demais itens escolhem a moeda
+local function refreshCurrencyList()
+  if not currencyList then
+    return
+  end
+  local previous = getSelectedCurrency() -- mantem a ultima escolha entre ofertas
+  currencyList:clearOptions()
+  currencyList:addOption(CURRENCY_OPTIONS[MarketCurrency.Gold])
+  if isTibiaCoinSelected() then
+    previous = MarketCurrency.Gold
+  else
+    currencyList:addOption(CURRENCY_OPTIONS[MarketCurrency.Coins])
+  end
+  currencyList:setCurrentOption(CURRENCY_OPTIONS[previous])
+end
+-- pbOT: itens unicos (rarity/tier) ---------------------------------------
+local RARITY_INFO = {
+  [1] = {name = 'Common', color = '#74C365'},
+  [2] = {name = 'Rare', color = '#0096FF'},
+  [3] = {name = 'Epic', color = '#8040BF'},
+  [4] = {name = 'Legendary', color = '#FCC200'},
+  [5] = {name = 'Brutal', color = '#DE0913'}
+}
+
+-- 'Rare T3' / 'T2' / '' para prefixar nomes e colunas
+local function getUniqueLabel(rarity, tier)
+  local parts = {}
+  if RARITY_INFO[rarity] then table.insert(parts, RARITY_INFO[rarity].name) end
+  if tier and tier > 0 then table.insert(parts, 'T' .. tier) end
+  return table.concat(parts, ' ')
+end
+
+local function getRarityColor(rarity)
+  return RARITY_INFO[rarity] and RARITY_INFO[rarity].color or '#d0d0d0'
+end
+
+-- item de exibicao com moldura de rarity e icone de tier (UIItem:updateItemOverlays)
+local function createUniqueDisplayItem(itemId, rarity, tier)
+  local item = Item.create(itemId)
+  if item.setRarityId then item:setRarityId(rarity or 0) end
+  if item.setTier then item:setTier(tier or 0) end
+  return item
+end
+
+local function getUniqueItems(tradeAs)
+  local list = {}
+  for _, unique in ipairs(information.uniques or {}) do
+    if unique.tradeAs == tradeAs then
+      table.insert(list, unique)
+    end
+  end
+  return list
+end
+
+local function isUniqueSelected()
+  return selectedItem and selectedItem.unique ~= nil
+end
+
+-- 'Rare+ T2+' (requisito de compra) ou 'Rare T2' (item anunciado)
+local function getOfferLabel(offer)
+  if offer:getType() ~= MarketAction.Buy then
+    return getUniqueLabel(offer:getRarity(), offer:getTier())
+  end
+  local parts = {}
+  if RARITY_INFO[offer:getRarity()] then table.insert(parts, RARITY_INFO[offer:getRarity()].name .. '+') end
+  if offer:getTier() > 0 then table.insert(parts, 'T' .. offer:getTier() .. '+') end
+  return table.concat(parts, ' ')
+end
+
+-- combobox de rarity: indice 1 = qualquer; o valor e (indice - 1)
+local function fillRarityCombo(combo, anyText, suffix)
+  combo:clearOptions()
+  combo:addOption(anyText, 0)
+  for rarity = 1, 5 do
+    combo:addOption(RARITY_INFO[rarity].name .. (rarity < 5 and suffix or ''), rarity)
+  end
+  combo:setCurrentIndex(1)
+end
+
+local function fillTierCombo(combo, anyText)
+  combo:clearOptions()
+  combo:addOption(anyText, 0)
+  for tier = 1, 10 do
+    combo:addOption('T' .. tier .. (tier < 10 and '+' or ''), tier)
+  end
+  combo:setCurrentIndex(1)
+end
+
+local function getComboValue(combo)
+  local option = combo and combo:getCurrentOption()
+  return option and tonumber(option.data) or 0
+end
+
+-- o item escolhido (unico) atende a compra com rarity/tier minimos?
+local function uniqueMeetsOffer(offer)
+  local unique = selectedItem and selectedItem.unique
+  return unique ~= nil and unique.tradeAs == offer:getItem():getId()
+    and unique.rarity >= offer:getRarity() and unique.tier >= offer:getTier()
+end
+
+-- tooltip do servidor ao passar o mouse (oferta ou item unico do depot)
+local function hookMarketTooltip(widget, item, marketRef)
+  widget.onHoverChange = function(self, hovered)
+    local tt = modules.game_tooltip and modules.game_tooltip.m_TooltipFunction
+    if not tt then return end
+    if hovered then
+      tt.create(self:getPosition(), item, true, marketRef)
+    else
+      tt.destroy()
+    end
+  end
+end
+-----------------------------------------------------------------------------
+
 local function isItemValid(item, category, searchFilter)
   if not item or not item.marketData then
     return false
@@ -124,7 +272,7 @@ local function isItemValid(item, category, searchFilter)
       return false
     end
   end
-  if filterDepot and Market.getDepotCount(item.marketData.tradeAs) <= 0 then
+  if filterDepot and Market.getDepotCount(item.marketData.tradeAs) <= 0 and #getUniqueItems(item.marketData.tradeAs) == 0 then
     return false
   end
   if searchFilter then
@@ -168,6 +316,10 @@ end
 
 local function refreshTypeList()
   offerTypeList:clearOptions()
+  if isUniqueSelected() then
+    offerTypeList:addOption('Sell')
+    return
+  end
   offerTypeList:addOption('Buy')
 
   if Market.isItemSelected() then
@@ -198,6 +350,12 @@ local function addOffer(offer, offerType)
   sellMyOfferTable:toggleSorting(false)
   
   if amount < 1 then return false end
+  -- pbOT: filtros de rarity/tier (ofertas abaixo do minimo escolhido ficam ocultas)
+  if offer.var ~= MarketRequest.MyOffers then
+    if offer:getRarity() < getComboValue(rarityFilterList) or offer:getTier() < getComboValue(tierFilterList) then
+      return false
+    end
+  end
   if offerType == MarketAction.Buy then
     if offer.warn then
       buyOfferTable:setColumnStyle('OfferTableWarningColumn', true)
@@ -207,21 +365,23 @@ local function addOffer(offer, offerType)
     if offer.var == MarketRequest.MyOffers then
       row = buyMyOfferTable:addRow({
         {text = itemName},
-        {text = comma_value(price*amount), sortvalue = price*amount},
-        {text = comma_value(price), sortvalue = price},
+        {text = formatPrice(price*amount, offer:getCurrency()), sortvalue = price*amount},
+        {text = formatPrice(price, offer:getCurrency()), sortvalue = price},
         {text = amount},
         {text = string.gsub(os.date('%H:%M %d/%m/%y', timestamp), " ", "  "), sortvalue = timestamp}
       })
     else
       row = buyOfferTable:addRow({
         {text = player},
+        {text = getOfferLabel(offer), sortvalue = offer:getRarity() * 100 + offer:getTier()},
         {text = amount},
-        {text = comma_value(price*amount), sortvalue = price*amount},
-        {text = comma_value(price), sortvalue = price},
+        {text = formatPrice(price*amount, offer:getCurrency()), sortvalue = price*amount},
+        {text = formatPrice(price, offer:getCurrency()), sortvalue = price},
         {text = string.gsub(os.date('%H:%M %d/%m/%y', timestamp), " ", "  ")}
       })
     end
     row.ref = id
+    Market.decorateUniqueRow(row, offer)
 
     if offer.warn then
       row:setTooltip(tr('This offer is 25%% below the average market price'))
@@ -236,21 +396,23 @@ local function addOffer(offer, offerType)
     if offer.var == MarketRequest.MyOffers then
       row = sellMyOfferTable:addRow({
         {text = itemName},
-        {text = comma_value(price*amount), sortvalue = price*amount},
-        {text = comma_value(price), sortvalue = price},
+        {text = formatPrice(price*amount, offer:getCurrency()), sortvalue = price*amount},
+        {text = formatPrice(price, offer:getCurrency()), sortvalue = price},
         {text = amount},
         {text = string.gsub(os.date('%H:%M %d/%m/%y', timestamp), " ", "  "), sortvalue = timestamp}
       })
     else
       row = sellOfferTable:addRow({
         {text = player},
+        {text = getOfferLabel(offer), sortvalue = offer:getRarity() * 100 + offer:getTier()},
         {text = amount},
-        {text = comma_value(price*amount), sortvalue = price*amount},
-        {text = comma_value(price), sortvalue = price},
+        {text = formatPrice(price*amount, offer:getCurrency()), sortvalue = price*amount},
+        {text = formatPrice(price, offer:getCurrency()), sortvalue = price},
         {text = string.gsub(os.date('%H:%M %d/%m/%y', timestamp), " ", "  "), sortvalue = timestamp}
       })
     end
     row.ref = id
+    Market.decorateUniqueRow(row, offer)
 
     if offer.warn then
       row:setTooltip(tr('This offer is 25%% above the average market price'))
@@ -282,7 +444,7 @@ local function mergeOffer(offer)
   local replaced = false
 
   if offerType == MarketAction.Buy then
-    if averagePrice > 0 then
+    if averagePrice > 0 and not offer:isCoins() then -- media e so de ofertas em gold
       offer.warn = offer:getPrice() <= averagePrice - math.floor(averagePrice / 4)
     end
 
@@ -298,7 +460,7 @@ local function mergeOffer(offer)
       table.insert(marketOffers[MarketAction.Buy], offer)
     end
   else
-    if averagePrice > 0 then
+    if averagePrice > 0 and not offer:isCoins() then
       offer.warn = offer:getPrice() >= averagePrice + math.floor(averagePrice / 4)
     end
 
@@ -331,9 +493,9 @@ local function updateOffers(offers)
 
   -- clear existing offer data
   buyOfferTable:clearData()
-  buyOfferTable:setSorting(4, TABLE_SORTING_DESC)
+  buyOfferTable:setSorting(5, TABLE_SORTING_DESC)
   sellOfferTable:clearData()
-  sellOfferTable:setSorting(4, TABLE_SORTING_ASC)
+  sellOfferTable:setSorting(5, TABLE_SORTING_ASC)
 
   sellButton:setEnabled(false)
   buyButton:setEnabled(false)
@@ -372,11 +534,15 @@ local function updateHistoryOffers(offers)
       offerTypeName = "Sell"
     end
     
+    if offer:isUnique() then
+      itemName = getUniqueLabel(offer:getRarity(), offer:getTier()) .. ' ' .. itemName
+    end
+
     local row = myOfferHistoryTabel:addRow({
       {text = offerTypeName},
       {text = itemName},
-      {text = comma_value(price*amount), sortvalue = price*amount},
-      {text = comma_value(price), sortvalue = price},
+      {text = formatPrice(price*amount, offer:getCurrency()), sortvalue = price*amount},
+      {text = formatPrice(price, offer:getCurrency()), sortvalue = price},
       {text = amount},
       {text = string.gsub(os.date('%H:%M %d/%m/%y', timestamp), " ", "  "), sortvalue = timestamp}
     })  
@@ -482,11 +648,18 @@ end
 local function updateSelectedItem(widget)
   selectedItem.item = widget.item
   selectedItem.ref = widget
+  selectedItem.unique = widget.unique -- pbOT: item unico escolhido (handle)
 
   Market.resetCreateOffer()
   if Market.isItemSelected() then
-    selectedItem:setItem(selectedItem.item.displayItem)
-    nameLabel:setText(selectedItem.item.marketData.name)
+    if selectedItem.unique then
+      local unique = selectedItem.unique
+      selectedItem:setItem(createUniqueDisplayItem(unique.tradeAs, unique.rarity, unique.tier))
+      nameLabel:setText(getUniqueLabel(unique.rarity, unique.tier) .. ' ' .. selectedItem.item.marketData.name)
+    else
+      selectedItem:setItem(selectedItem.item.displayItem)
+      nameLabel:setText(selectedItem.item.marketData.name)
+    end
     clearOffers()
 
     Market.enableCreateOffer(true) -- update offer types
@@ -496,7 +669,18 @@ local function updateSelectedItem(widget)
   end
 end
 
-local function updateBalance(balance)
+local function updateBalance(balance, coins)
+  coins = tonumber(coins)
+  if coins then
+    if coins < 0 then coins = 0 end
+    information.coins = coins
+  end
+  if coinBalanceLabel then
+    coinBalanceLabel:setText(comma_value(information.coins or 0) ..' tibia coins')
+    coinBalanceLabel:resizeToText()
+    coinBalanceLabel:setWidth(coinBalanceLabel:getWidth() + 16) -- espaco do icone
+  end
+
   local balance = tonumber(balance)
   if not balance then
     return
@@ -513,10 +697,10 @@ local function updateFee(price, amount)
   fee = math.ceil(price / 100 * amount)
   if fee < 20 then
     fee = 20
-  elseif fee > 1000 then
-    fee = 1000
+  elseif fee > 100000 then -- igual ao MAX_MARKET_FEE do servidor
+    fee = 100000
   end
-  feeLabel:setText('Fee: '.. comma_value(fee))
+  feeLabel:setText('Fee: '.. comma_value(fee) ..' gold')
   feeLabel:resizeToText()
 end
 
@@ -545,13 +729,21 @@ local function openAmountWindow(callback, actionType, actionText)
   local item = offer:getItem()
 
   local maximum = offer:getAmount()
-  if actionType == MarketAction.Sell then
+  local uniqueHandle = 0
+  if actionType == MarketAction.Sell and (offer:isUnique() or isUniqueSelected()) then
+    -- vende o item unico escolhido (um por vez): compra com minimos ou compra 'Any'
+    if not uniqueMeetsOffer(offer) then
+      return
+    end
+    uniqueHandle = selectedItem.unique.handle
+    maximum = 1
+  elseif actionType == MarketAction.Sell then
     local depot = Market.getDepotCount(item:getId())
     if maximum > depot then
       maximum = depot
     end
   else
-    maximum = math.min(maximum, math.floor(information.balance / offer:getPrice()))
+    maximum = math.min(maximum, math.floor(getCurrencyBalance(offer:getCurrency()) / offer:getPrice()))
   end
 
   if item:isStackable() then
@@ -564,10 +756,11 @@ local function openAmountWindow(callback, actionType, actionText)
   itembox:setItemId(item:getId())
 
   local scrollbar = amountWindow:getChildById('amountScrollBar')
-  scrollbar:setText(comma_value(offer:getPrice()) ..'gp')
+  local unit = offer:isCoins() and 'tc' or 'gp'
+  scrollbar:setText(comma_value(offer:getPrice()) .. unit)
 
   scrollbar.onValueChange = function(widget, value)
-    widget:setText(comma_value(value*offer:getPrice())..'gp')
+    widget:setText(comma_value(value*offer:getPrice()) .. unit)
     itembox:setText(comma_value(value))
   end
   scrollbar:setRange(1, maximum)
@@ -581,7 +774,7 @@ local function openAmountWindow(callback, actionType, actionText)
   local okFunc = function()
     local counter = offer:getCounter()
     local timestamp = offer:getTimeStamp()
-    callback(scrollbar:getValue(), timestamp, counter)
+    callback(scrollbar:getValue(), timestamp, counter, uniqueHandle)
     destroyAmountWindow()
   end
 
@@ -608,11 +801,15 @@ local function onSelectSellOffer(table, selectedRow, previousSelectedRow)
   local offer = selectedOffer[MarketAction.Buy]
   if offer then
     local price = offer:getPrice()
-    if price > information.balance then
-      balanceLabel:setColor('#b22222') -- red
+    local funds = getCurrencyBalance(offer:getCurrency())
+    local label = offer:isCoins() and coinBalanceLabel or balanceLabel
+    balanceLabel:setColor('#bbbbbb')
+    coinBalanceLabel:setColor('#bbbbbb')
+    if price > funds then
+      label:setColor('#b22222') -- red
       buyButton:setEnabled(false)
     else
-      local slice = (information.balance / 2)
+      local slice = (funds / 2)
       if (price/slice) * 100 <= 40 then
         color = '#008b00' -- green
       elseif (price/slice) * 100 <= 70 then
@@ -620,7 +817,7 @@ local function onSelectSellOffer(table, selectedRow, previousSelectedRow)
       else
         color = '#ee9a00' -- orange
       end
-      balanceLabel:setColor(color)
+      label:setColor(color)
       buyButton:setEnabled(true)
     end
   end
@@ -631,7 +828,13 @@ local function onSelectBuyOffer(table, selectedRow, previousSelectedRow)
   for _, offer in pairs(marketOffers[MarketAction.Buy]) do
     if offer:isEqual(selectedRow.ref) then
       selectedOffer[MarketAction.Sell] = offer
-      if Market.getDepotCount(offer:getItem():getId()) > 0 then
+      if isUniqueSelected() then
+        -- item unico escolhido no painel (caixa colorida): vale para compra 'Any' ou com minimos atendidos
+        sellButton:setEnabled(uniqueMeetsOffer(offer))
+      elseif offer:isUnique() then
+        -- compra com rarity/tier minimos: precisa escolher no painel o item que atende
+        sellButton:setEnabled(false)
+      elseif Market.getDepotCount(offer:getItem():getId()) > 0 then
         sellButton:setEnabled(true)
       else
         sellButton:setEnabled(false)
@@ -692,11 +895,16 @@ local function onChangeSlotFilter(combobox, option)
 end
 
 local function onChangeOfferType(combobox, option)
+  Market.updateRequirementLists()
   local item = selectedItem.item
   local maximum = item.thingType:isStackable() and MarketMaxAmountStackable or MarketMaxAmount
 
   if option == 'Sell' then
-    maximum = math.min(maximum, Market.getDepotCount(item.marketData.tradeAs))
+    if isUniqueSelected() then
+      maximum = 1
+    else
+      maximum = math.min(maximum, Market.getDepotCount(item.marketData.tradeAs))
+    end
     amountEdit:setMaximum(maximum)
   else
     amountEdit:setMaximum(maximum)
@@ -857,6 +1065,8 @@ local function initInterface()
   myOfferHistoryTab = offersTabBar:addTab(tr('Offer History'), offerHistoryPanel)
 
   balanceLabel = marketWindow:getChildById('balanceLabel')
+  coinBalanceLabel = marketWindow:getChildById('coinBalanceLabel')
+  updateBalance(nil, 0)
 
   mainTabBar.onTabChange = function(widget, tab)
     if tab == myOffersTab then
@@ -901,6 +1111,21 @@ local function initInterface()
 
   offerTypeList = marketOffersPanel:getChildById('offerTypeComboBox')
   offerTypeList.onOptionChange = onChangeOfferType
+
+  currencyList = marketOffersPanel:getChildById('currencyComboBox')
+  refreshCurrencyList()
+
+  minRarityList = marketOffersPanel:getChildById('minRarityComboBox')
+  minTierList = marketOffersPanel:getChildById('minTierComboBox')
+  fillRarityCombo(minRarityList, 'Any rarity', '+')
+  fillTierCombo(minTierList, 'Any tier')
+
+  rarityFilterList = itemOffersPanel:getChildById('rarityFilterComboBox')
+  tierFilterList = itemOffersPanel:getChildById('tierFilterComboBox')
+  fillRarityCombo(rarityFilterList, 'All rarities', '+')
+  fillTierCombo(tierFilterList, 'All tiers')
+  rarityFilterList.onOptionChange = function() Market.refreshOffers() end
+  tierFilterList.onOptionChange = function() Market.refreshOffers() end
 
   anonymous = marketOffersPanel:getChildById('anonymousCheckBox')
   createOfferButton = marketOffersPanel:getChildById('createOfferButton')
@@ -964,8 +1189,8 @@ local function initInterface()
   sellStatsTable:setColumnWidth({120, 270})
   detailsTable:setColumnWidth({80, 330})
 
-  buyOfferTable:setSorting(4, TABLE_SORTING_DESC)
-  sellOfferTable:setSorting(4, TABLE_SORTING_ASC)
+  buyOfferTable:setSorting(5, TABLE_SORTING_DESC)
+  sellOfferTable:setSorting(5, TABLE_SORTING_ASC)
 
   buyMyOfferTable:setSorting(3, TABLE_SORTING_DESC)
   sellMyOfferTable:setSorting(3, TABLE_SORTING_DESC)
@@ -1015,6 +1240,7 @@ end
 
 function Market.reset()
   balanceLabel:setColor('#bbbbbb')
+  if coinBalanceLabel then coinBalanceLabel:setColor('#bbbbbb') end
   categoryList:setCurrentOption(getMarketCategoryName(MarketCategory.First))
   searchEdit:setText('')
   clearFilters()
@@ -1074,6 +1300,7 @@ function Market.clearSelectedItem()
     nameLabel:setText('No item selected.')
     selectedItem:setItem(nil)
     selectedItem.item = nil
+    selectedItem.unique = nil
     selectedItem.ref:setChecked(false)
     selectedItem.ref = nil
 
@@ -1107,6 +1334,10 @@ function Market.enableCreateOffer(enable)
   amountEdit:setEnabled(enable)
   anonymous:setEnabled(enable)
   createOfferButton:setEnabled(enable)
+  if currencyList then
+    currencyList:setEnabled(enable and not isTibiaCoinSelected())
+  end
+  Market.updateRequirementLists()
 
   local prevAmountButton = marketOffersPanel:recursiveGetChildById('prevAmountButton')
   local nextAmountButton = marketOffersPanel:recursiveGetChildById('nextAmountButton')
@@ -1153,6 +1384,10 @@ function Market.resetCreateOffer(resetFee)
   totalPriceEdit:setValue(1)
   amountEdit:setValue(1)
   refreshTypeList()
+  refreshCurrencyList()
+  if minRarityList then minRarityList:setCurrentIndex(1) end
+  if minTierList then minTierList:setCurrentIndex(1) end
+  Market.updateRequirementLists()
 
   if resetFee then
     clearFee()
@@ -1198,6 +1433,21 @@ function Market.refreshItemsWidget(selectItem)
     end
 
     radioItemSet:addWidget(itemBox)
+
+    -- pbOT: cada item unico (rarity/tier) do depot vira uma caixa propria, para vender aquele item
+    for _, unique in ipairs(getUniqueItems(item.marketData.tradeAs)) do
+      local uniqueBox = g_ui.createWidget('MarketItemBox', itemsPanel)
+      uniqueBox.onCheckChange = Market.onItemBoxChecked
+      uniqueBox.item = item
+      uniqueBox.unique = unique
+      uniqueBox:setBorderColor(getRarityColor(unique.rarity))
+
+      local displayItem = createUniqueDisplayItem(unique.tradeAs, unique.rarity, unique.tier)
+      uniqueBox:getChildById('item'):setItem(displayItem)
+      hookMarketTooltip(uniqueBox, displayItem, {handle = unique.handle})
+
+      radioItemSet:addWidget(uniqueBox)
+    end
   end
 
   if select then
@@ -1285,22 +1535,38 @@ function Market.createNewOffer()
   end
 
   local spriteId = selectedItem.item.marketData.tradeAs
+  local uniqueHandle = isUniqueSelected() and selectedItem.unique.handle or 0
 
   local piecePrice = piecePriceEdit:getValue()
   local amount = amountEdit:getValue()
+  if uniqueHandle > 0 then
+    type = MarketAction.Sell -- item unico: so venda, uma unidade
+    amount = 1
+  end
   local anonymous = anonymous:isChecked() and 1 or 0
+  local currency = getSelectedCurrency()
+  if spriteId == MarketTibiaCoinId then
+    currency = MarketCurrency.Gold
+  end
 
   -- error checking
   local errorMsg = ''
   if type == MarketAction.Buy then
-    if information.balance < ((piecePrice * amount) + fee) then
+    if currency == MarketCurrency.Coins then
+      if (information.coins or 0) < (piecePrice * amount) then
+        errorMsg = errorMsg..'Not enough tibia coins to create this offer.\n'
+      end
+      if information.balance < fee then
+        errorMsg = errorMsg..'Not enough gold to pay the fee.\n'
+      end
+    elseif information.balance < ((piecePrice * amount) + fee) then
       errorMsg = errorMsg..'Not enough balance to create this offer.\n'
     end
   elseif type == MarketAction.Sell then
     if information.balance < fee then
       errorMsg = errorMsg..'Not enough balance to create this offer.\n'
     end
-    if Market.getDepotCount(spriteId) < amount then
+    if uniqueHandle == 0 and Market.getDepotCount(spriteId) < amount then
       errorMsg = errorMsg..'Not enough items in your depot to create this offer.\n'
     end
   end
@@ -1336,14 +1602,58 @@ function Market.createNewOffer()
     return
   end
 
-  MarketProtocol.sendMarketCreateOffer(type, spriteId, amount, piecePrice, anonymous)
+  local minRarity, minTier = 0, 0
+  if type == MarketAction.Buy and minRarityList and minRarityList:isEnabled() then
+    minRarity = getComboValue(minRarityList)
+    minTier = getComboValue(minTierList)
+  end
+
+  MarketProtocol.sendMarketCreateOffer(type, spriteId, amount, piecePrice, anonymous, currency, uniqueHandle, minRarity, minTier)
   lastCreatedOffer = os.time()
   Market.resetCreateOffer()
 end
 
-function Market.acceptMarketOffer(amount, timestamp, counter)
+-- pbOT: rarity/tier minimos so valem para compra de item nao empilhavel (nao coin, nao item unico)
+function Market.updateRequirementLists()
+  if not minRarityList or not minTierList then
+    return
+  end
+  local enabled = false
+  if Market.isItemSelected() and not isUniqueSelected() and not isTibiaCoinSelected() and createOfferButton:isEnabled() then
+    local option = offerTypeList:getCurrentOption()
+    enabled = option ~= nil and option.text == 'Buy' and not selectedItem.item.thingType:isStackable()
+  end
+  minRarityList:setEnabled(enabled)
+  minTierList:setEnabled(enabled)
+end
+
+-- pbOT: linha de oferta de item unico: rarity/tier no texto, cor da rarity e tooltip com os atributos
+function Market.decorateUniqueRow(row, offer)
+  if not row or not offer:isUnique() then
+    return
+  end
+
+  local color = getRarityColor(offer:getRarity())
+  -- nas tabelas do item a rarity/tier tem coluna propria (Quality); em My Offers vai antes do nome do item
+  if offer.var == MarketRequest.MyOffers then
+    local first = row:getChildByIndex(1)
+    if first then
+      first:setText(getOfferLabel(offer) .. ' ' .. first:getText())
+    end
+  end
+
+  local displayItem = createUniqueDisplayItem(offer:getItem():getId(), offer:getRarity(), offer:getTier())
+  local ref = {timestamp = offer:getTimeStamp(), counter = offer:getCounter()}
+  hookMarketTooltip(row, displayItem, ref)
+  for _, column in ipairs(row:getChildren()) do
+    column:setColor(color)
+    hookMarketTooltip(column, displayItem, ref)
+  end
+end
+
+function Market.acceptMarketOffer(amount, timestamp, counter, uniqueHandle)
   if timestamp > 0 and amount > 0 then
-    MarketProtocol.sendMarketAcceptOffer(timestamp, counter, amount)
+    MarketProtocol.sendMarketAcceptOffer(timestamp, counter, amount, uniqueHandle)
     Market.refreshOffers()
   end
 end
@@ -1356,13 +1666,13 @@ end
 
 -- protocol callback functions
 
-function Market.onMarketEnter(depotItems, offers, balance, vocation, items)
+function Market.onMarketEnter(depotItems, offers, balance, vocation, items, coins, uniques)
   if not loaded or (items and #items > 0) then
     initMarketItems(items)
     loaded = true
   end
 
-  updateBalance(balance)
+  updateBalance(balance, coins)
   averagePrice = 0
 
   information.totalOffers = offers
@@ -1381,12 +1691,17 @@ function Market.onMarketEnter(depotItems, offers, balance, vocation, items)
 
   -- set list of depot items
   information.depotItems = depotItems
+  information.uniques = uniques or {} -- pbOT
 
-  for i = 1, #marketItems[MarketCategory.TibiaCoins] do
-    local item = marketItems[MarketCategory.TibiaCoins][i].displayItem
-    depotItems[item:getId()] = tibiaCoins
+  -- saldo de coins da conta so substitui o depot quando o servidor manda (0xDF, protocolos 10.80+);
+  -- no pbOT a tibia coin (8016) e item no depot e a contagem vem do proprio sendMarketEnter
+  if tibiaCoins > 0 then
+    for i = 1, #marketItems[MarketCategory.TibiaCoins] do
+      local item = marketItems[MarketCategory.TibiaCoins][i].displayItem
+      depotItems[item:getId()] = tibiaCoins
+    end
   end
-  
+
   -- update the items widget to match depot items
   if Market.isItemSelected() then
     local spriteId = selectedItem.item.marketData.tradeAs

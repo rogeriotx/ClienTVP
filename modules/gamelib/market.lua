@@ -1,4 +1,13 @@
 MarketMaxAmount = 2000
+
+-- pbOT: moeda de cada oferta do market nativo
+MarketCurrency = {
+  Gold = 0,
+  Coins = 1
+}
+
+-- pbOT: tibia coin (client 8016); negociada direto no saldo da conta, sempre por gold
+MarketTibiaCoinId = 8016
 MarketMaxAmountStackable = 64000
 MarketMaxPrice = 999999999
 MarketMaxOffers = 100

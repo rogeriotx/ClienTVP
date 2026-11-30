@@ -186,3 +186,38 @@ Panel
     anchors.top: createOfferButton.bottom
     anchors.left: createOfferButton.left
     margin: 2
+
+  // pbOT: compra com rarity/tier minimos
+  MarketComboBox
+    id: minRarityComboBox
+    !tooltip: tr('Buy offer: minimum rarity the item must have')
+    anchors.top: totalPriceEdit.bottom
+    anchors.left: totalPriceEdit.left
+    margin-top: 3
+    width: 75
+
+    $disabled:
+      color: #aaaaaa44
+
+  MarketComboBox
+    id: minTierComboBox
+    !tooltip: tr('Buy offer: minimum tier the item must have')
+    anchors.top: piecePriceEdit.bottom
+    anchors.left: piecePriceEdit.left
+    margin-top: 3
+    width: 75
+
+    $disabled:
+      color: #aaaaaa44
+
+  // pbOT: moeda em que a oferta e paga/recebida
+  MarketComboBox
+    id: currencyComboBox
+    !tooltip: tr('Currency you pay (buy offer) or receive (sell offer)')
+    anchors.top: offerTypeComboBox.bottom
+    anchors.left: offerTypeComboBox.left
+    margin-top: 3
+    width: 105
+
+    $disabled:
+      color: #aaaaaa44

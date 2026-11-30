@@ -72,20 +72,23 @@ Panel
     OfferTableHeaderRow
       id: header
       OfferTableHeaderColumn
-        !text: tr('Buyer Name')
-        width: 100
+        !text: tr('Seller Name')
+        width: 85
+      OfferTableHeaderColumn
+        !text: tr('Quality')
+        width: 85
       OfferTableHeaderColumn
         !text: tr('Amount')
-        width: 60
+        width: 45
       OfferTableHeaderColumn
         !text: tr('Total Price')
-        width: 90
+        width: 75
       OfferTableHeaderColumn
         !text: tr('Piece Price')
-        width: 80
+        width: 65
       OfferTableHeaderColumn
         !text: tr('Auction End')
-        width: 120
+        width: 95
 
   TableData
     id: sellingTableData
@@ -145,20 +148,23 @@ Panel
     OfferTableHeaderRow
       id: header
       OfferTableHeaderColumn
-        !text: tr('Seller Name')
-        width: 100
+        !text: tr('Buyer Name')
+        width: 85
+      OfferTableHeaderColumn
+        !text: tr('Quality')
+        width: 85
       OfferTableHeaderColumn
         !text: tr('Amount')
-        width: 60
+        width: 45
       OfferTableHeaderColumn
         !text: tr('Total Price')
-        width: 90
+        width: 75
       OfferTableHeaderColumn
         !text: tr('Piece Price')
-        width: 80
+        width: 65
       OfferTableHeaderColumn
         !text: tr('Auction End')
-        width: 120
+        width: 95
 
   TableData
     id: buyingTableData
@@ -174,3 +180,30 @@ Panel
     anchors.right: buyingTable.right
     step: 28
     pixels-scroll: true
+
+  // pbOT: filtros de rarity/tier das ofertas (linha do 'Sell Offers', a esquerda do Buy Now;
+  // o topo do painel e do nome/icone do item selecionado)
+  MarketComboBox
+    id: tierFilterComboBox
+    !tooltip: tr('Show only offers with this tier or higher')
+    anchors.verticalCenter: buyButton.verticalCenter
+    anchors.right: buyButton.left
+    margin-right: 6
+    width: 70
+
+  MarketComboBox
+    id: rarityFilterComboBox
+    !tooltip: tr('Show only offers with this rarity or higher')
+    anchors.verticalCenter: buyButton.verticalCenter
+    anchors.right: tierFilterComboBox.left
+    margin-right: 4
+    width: 95
+
+  Label
+    id: offerFilterLabel
+    !text: tr('Filter') .. ':'
+    font: verdana-11px-rounded
+    text-offset: 0 2
+    anchors.verticalCenter: buyButton.verticalCenter
+    anchors.right: rarityFilterComboBox.left
+    margin-right: 5
