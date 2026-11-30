@@ -16,7 +16,7 @@ ComboBoxPopupScrollMenuButton < UIButton
 
 ComboBoxPopupScrollMenu < UIPopupScrollMenu
   image-source: /images/ui/combobox_square
-  image-clip: 0 92 91 23
+  image-clip: 0 69 91 23
   image-border: 1
 
 ComboBoxPopupMenuButton < UIButton
@@ -28,7 +28,7 @@ ComboBoxPopupMenuButton < UIButton
   background-color: alpha
   margin: 1 0 0 0
   image-source: /images/ui/combobox_square
-  image-clip: 0 92 91 23
+  image-clip: 0 69 91 23
   image-border: 1
 
   $hover !disabled:
@@ -43,7 +43,7 @@ ComboBoxPopupMenuButton < UIButton
 
 ComboBoxPopupMenu < UIPopupMenu
   image-source: /images/ui/combobox_square
-  image-clip: 0 92 91 23
+  image-clip: 0 69 91 23
   image-border: 1
 
 ComboBox < UIComboBox

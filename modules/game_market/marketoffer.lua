@@ -4,7 +4,7 @@ MarketOffer.__index = MarketOffer
 local OFFER_TIMESTAMP = 1
 local OFFER_COUNTER = 2
 
-MarketOffer.new = function(offerId, t, item, amount, price, playerName, state, var)
+MarketOffer.new = function(offerId, t, item, amount, price, playerName, state, var, currency, rarity, tier)
   local offer = {
     id = {},
     type = nil,
@@ -13,7 +13,10 @@ MarketOffer.new = function(offerId, t, item, amount, price, playerName, state, v
     price = 0,
     player = '',
     state = 0,
-    var = nil
+    var = nil,
+    currency = 0,
+    rarity = 0,
+    tier = 0
   }
 
   if not offerId or type(offerId) ~= 'table'  then
@@ -43,6 +46,9 @@ MarketOffer.new = function(offerId, t, item, amount, price, playerName, state, v
   end
   offer.state = state
   offer.var = var
+  offer.currency = tonumber(currency) or MarketCurrency.Gold
+  offer.rarity = tonumber(rarity) or 0
+  offer.tier = tonumber(tier) or 0
 
   setmetatable(offer, MarketOffer)
   return offer
@@ -71,6 +77,27 @@ end
 
 function MarketOffer:getId()
   return self.id
+end
+
+function MarketOffer:getCurrency()
+  return self.currency or MarketCurrency.Gold
+end
+
+function MarketOffer:isCoins()
+  return self:getCurrency() == MarketCurrency.Coins
+end
+
+function MarketOffer:getRarity()
+  return self.rarity or 0
+end
+
+function MarketOffer:getTier()
+  return self.tier or 0
+end
+
+-- pbOT: oferta de item unico (o proprio item com rarity/tier)
+function MarketOffer:isUnique()
+  return self:getRarity() > 0 or self:getTier() > 0
 end
 
 function MarketOffer:setType(t)

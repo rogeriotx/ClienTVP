@@ -25,6 +25,13 @@ local function readMarketOffer(msg, action, var)
 
   local amount = msg:getU16()
   local price = msg:getU32()
+  local currency = MarketCurrency.Gold
+  local rarity, tier = 0, 0
+  if g_game.getFeature(GamePbotProtocol) then
+    currency = msg:getU8() -- pbOT: moeda da oferta (0 gold, 1 tibia coins)
+    rarity = msg:getU8() -- pbOT: item unico guardado na oferta
+    tier = msg:getU8()
+  end
   local playerName
   local state = MarketOfferState.Active
   if var == MarketRequest.MyHistory then
@@ -34,7 +41,7 @@ local function readMarketOffer(msg, action, var)
     playerName = msg:getString()
   end
 
-  return MarketOffer.new({timestamp, counter}, action, Item.create(itemId), amount, price, playerName, state, var)
+  return MarketOffer.new({timestamp, counter}, action, Item.create(itemId), amount, price, playerName, state, var, currency, rarity, tier)
 end
 
 -- parsing protocols
@@ -64,6 +71,11 @@ local function parseMarketEnter(protocol, msg)
     end
   end
   
+  local coins = 0
+  if g_game.getFeature(GamePbotProtocol) then
+    coins = msg:getU64() -- pbOT: tibia coins da conta (mesmo saldo da store)
+  end
+
   local vocation = -1
   if g_game.getProtocolVersion() >= 944 and g_game.getProtocolVersion() < 950 then
     vocation = msg:getU8() -- get vocation id
@@ -79,7 +91,20 @@ local function parseMarketEnter(protocol, msg)
     depotItems[itemId] = itemCount
   end
 
-  signalcall(Market.onMarketEnter, depotItems, offers, balance, vocation, items)
+  -- pbOT: itens unicos (rarity/tier) do depot; o handle escolhe o item na venda
+  local uniques = {}
+  if g_game.getFeature(GamePbotProtocol) then
+    local uniqueCount = msg:getU16()
+    for i = 1, uniqueCount do
+      local handle = msg:getU32()
+      local tradeAs = msg:getU16()
+      local rarity = msg:getU8()
+      local tier = msg:getU8()
+      table.insert(uniques, {handle = handle, tradeAs = tradeAs, rarity = rarity, tier = tier})
+    end
+  end
+
+  signalcall(Market.onMarketEnter, depotItems, offers, balance, vocation, items, coins, uniques)
   return true
 end
 
@@ -237,7 +262,7 @@ function MarketProtocol.sendMarketBrowseMyHistory()
   MarketProtocol.sendMarketBrowse(MarketRequest.MyHistory)
 end
 
-function MarketProtocol.sendMarketCreateOffer(type, spriteId, amount, price, anonymous)
+function MarketProtocol.sendMarketCreateOffer(type, spriteId, amount, price, anonymous, currency, uniqueHandle, minRarity, minTier)
   if g_game.getFeature(GamePlayerMarket) then
     local msg = OutputMessage.create()
     msg:addU8(ClientOpcodes.ClientMarketCreate)
@@ -246,6 +271,12 @@ function MarketProtocol.sendMarketCreateOffer(type, spriteId, amount, price, ano
     msg:addU16(amount)
     msg:addU32(price)
     msg:addU8(anonymous)
+    if g_game.getFeature(GamePbotProtocol) then
+      msg:addU8(currency or MarketCurrency.Gold)
+      msg:addU32(uniqueHandle or 0) -- pbOT: item unico do depot (0 = item comum)
+      msg:addU8(minRarity or 0) -- pbOT: compra com rarity/tier minimos
+      msg:addU8(minTier or 0)
+    end
     send(msg)
   else
     g_logger.error('MarketProtocol.sendMarketCreateOffer does not support the current protocol.')
@@ -264,13 +295,16 @@ function MarketProtocol.sendMarketCancelOffer(timestamp, counter)
   end
 end
 
-function MarketProtocol.sendMarketAcceptOffer(timestamp, counter, amount)
+function MarketProtocol.sendMarketAcceptOffer(timestamp, counter, amount, uniqueHandle)
   if g_game.getFeature(GamePlayerMarket) then
     local msg = OutputMessage.create()
     msg:addU8(ClientOpcodes.ClientMarketAccept)
     msg:addU32(timestamp)
     msg:addU16(counter)
     msg:addU16(amount)
+    if g_game.getFeature(GamePbotProtocol) then
+      msg:addU32(uniqueHandle or 0) -- pbOT: item unico vendido para uma compra com rarity/tier
+    end
     send(msg)
   else
     g_logger.error('MarketProtocol.sendMarketAcceptOffer does not support the current protocol.')

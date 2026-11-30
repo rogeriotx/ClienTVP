@@ -234,12 +234,28 @@ m_TooltipFunction.cancelEvent = function()
 	end
 end
 
-m_TooltipFunction.create = function(position, item, virtual)
+m_TooltipFunction.create = function(position, item, virtual, marketRef)
     m_TooltipFunction.cancelEvent()
     if not m_TooltipFunction.protocol then return end
     m_TooltipList.itemId = item:getId()
     m_TooltipList.position = position
-    if virtual then
+    if marketRef then
+        -- pbOT: market (handle = item unico do depot; timestamp/counter = oferta)
+        m_TooltipFunction.event = scheduleEvent(function()
+            local msg = OutputMessage.create()
+            msg:addU8(m_TooltipFunction.GameServerSendTooltip)
+            msg:addU8(2)
+            if marketRef.handle then
+                msg:addU8(0)
+                msg:addU32(marketRef.handle)
+            else
+                msg:addU8(1)
+                msg:addU32(marketRef.timestamp)
+                msg:addU16(marketRef.counter)
+            end
+            m_TooltipFunction.protocol:send(msg)
+        end, 200)
+    elseif virtual then
         m_TooltipFunction.event = scheduleEvent(function()
             local msg = OutputMessage.create()
             msg:addU8(m_TooltipFunction.GameServerSendTooltip)
