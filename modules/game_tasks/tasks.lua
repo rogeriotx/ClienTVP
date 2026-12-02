@@ -1,8 +1,8 @@
 local OPCODE = 92
 
+local openTasksButton = nil
 local trackerButton = nil
 local trackerWindow = nil
-
 local tasksWindow = nil
 
 local jsonData = ""
@@ -10,7 +10,6 @@ local config = {}
 local tasks = {}
 local activeTasks = {}
 local playerLevel = 0
-local playerReadyFired = false  -- Flag para controlar se já disparou onPlayerReady
 
 local RewardType = {
   Points = 1,
@@ -23,21 +22,10 @@ local RewardType = {
 }
 
 function init()
-  connect(
-    g_game,
-    {
-      onGameStart = create,
-      onGameEnd = destroy
-    }
-  )
-
-  -- Adicionar evento para detectar quando player está pronto
-  connect(
-    LocalPlayer,
-    {
-      onPositionChange = onPlayerReady
-    }
-  )
+  connect(g_game, {
+    onGameStart = create,
+    onGameEnd = destroy
+  })
 
   ProtocolGame.registerExtendedOpcode(OPCODE, onExtendedOpcode)
 
@@ -47,20 +35,10 @@ function init()
 end
 
 function terminate()
-  disconnect(
-    g_game,
-    {
-      onGameStart = create,
-      onGameEnd = destroy
-    }
-  )
-
-  disconnect(
-    LocalPlayer,
-    {
-      onPositionChange = onPlayerReady
-    }
-  )
+  disconnect(g_game, {
+    onGameStart = create,
+    onGameEnd = destroy
+  })
 
   ProtocolGame.unregisterExtendedOpcode(OPCODE, onExtendedOpcode)
 
@@ -71,14 +49,14 @@ function create()
   if tasksWindow then
     return
   end
+
   -- pbOT/TVP: botoes ficam no sidemenu (fallback: topmenu)
   local side = modules.game_sidemenu
   openTasksButton = side and side.getTasksButton and side.getTasksButton()
     or modules.client_topmenu.addLeftGameToggleButton("openTasksButton", tr("Open Tasks Panel"), "/images/topbuttons/ancestraltask", toggleTasksPanel)
-  openTasksButton:setOn(false)
   trackerButton = side and side.getTasksTrackerButton and side.getTasksTrackerButton()
     or modules.client_topmenu.addLeftGameToggleButton("trackerButton", tr("Tasks Tracker"), "/images/topbuttons/ancestraltasktracker", toggleTracker)
-  trackerButton:setOn(true)
+
   trackerWindow = g_ui.loadUI("tasks_tracker", modules.game_interface.getRightPanel())
   trackerWindow.miniwindowScrollBar:mergeStyle({["$!on"] = {}})
   trackerWindow:setContentMinimumHeight(120)
@@ -86,33 +64,30 @@ function create()
 
   tasksWindow = g_ui.displayUI("tasks")
   tasksWindow:hide()
-
   tasksWindow.info.kills.bar.scroll.onValueChange = onKillsValueChange
-end
+  tasksWindow.tasksList.onChildFocusChange = onTaskSelected
 
-function toggleTasksPanel()
-  if not tasksWindow then return end
-  if tasksWindow:isVisible() then
-    tasksWindow:hide()
-  else
-    tasksWindow:show()
-    tasksWindow:raise()
-  end
-  if openTasksButton then openTasksButton:setOn(tasksWindow:isVisible()) end
+  openTasksButton:setOn(false)
+  -- estado real do tracker (&save/&autoOpen decidem se ele abre)
+  trackerButton:setOn(trackerWindow:isVisible())
+
+  -- O servidor nao envia nada no onLogin (e a reconexao nem passa por ele):
+  -- o cliente pede tudo aqui, no onGameStart ou ao recarregar o modulo.
+  requestTasksData()
 end
 
 function destroy()
-  playerReadyFired = false  -- Reset para próximo login
+  -- botoes pertencem ao sidemenu: so desliga
+  if trackerButton then trackerButton:setOn(false) end
+  if openTasksButton then openTasksButton:setOn(false) end
+  trackerButton = nil
+  openTasksButton = nil
 
-  if tasksWindow then
-    if trackerButton then trackerButton:setOn(false) end -- botao pertence ao sidemenu
-    if openTasksButton then openTasksButton:setOn(false) end
-    trackerButton = nil
-    openTasksButton = nil
-    trackerPanel = nil
+  if trackerWindow then
     trackerWindow:destroy()
     trackerWindow = nil
-
+  end
+  if tasksWindow then
     tasksWindow:destroy()
     tasksWindow = nil
   end
@@ -124,74 +99,48 @@ function destroy()
   jsonData = ""
 end
 
-function onPlayerReady(player, newPos, oldPos)
-  -- Só dispara uma vez quando o player está pronto no jogo
-  if not playerReadyFired and newPos and newPos.x > 0 then
-    playerReadyFired = true
-    
-    -- Garante que a interface existe
-    if not tasksWindow then
-      create()
-    end
-    
-    -- Aguarda 500ms para garantir que a conexão está estável
-    scheduleEvent(function()
-      requestTasksData()
-    end, 500)
-  end
-end
-
 function requestTasksData()
-  -- Solicita todos os dados do servidor novamente
   local protocolGame = g_game.getProtocolGame()
   if protocolGame then
     protocolGame:sendExtendedOpcode(OPCODE, json.encode({action = "refresh"}))
   end
 end
 
+local function sendAction(action, data)
+  local protocolGame = g_game.getProtocolGame()
+  if protocolGame then
+    protocolGame:sendExtendedOpcode(OPCODE, json.encode({action = action, data = data}))
+  end
+end
+
+-- ===================== recepcao =====================
+
 function onExtendedOpcode(protocol, code, buffer)
   local char = buffer:sub(1, 1)
-  local endData = false
-  if char == "E" then
-    endData = true
-  end
 
-  local partialData = false
-  if char == "S" or char == "P" or char == "E" then
-    partialData = true
-    buffer = buffer:sub(2)
-    jsonData = jsonData .. buffer
-  end
-
-  if partialData and not endData then
+  -- JSON grande chega em pedacos: S (inicio), P (meio), E (fim)
+  if char == "S" then
+    jsonData = buffer:sub(2) -- descarta sobra de um envio interrompido
     return
-  end
-
-  -- Debug: mostrar tamanho dos dados (comentado para produção)
-  local dataToProcess = endData and jsonData or buffer
-  -- if #dataToProcess > 10000 then
-  --   g_logger.info("[Tasks] Processing large JSON: " .. #dataToProcess .. " bytes")
-  -- end
-
-  local json_status, json_data =
-    pcall(
-    function()
-      return json.decode(dataToProcess)
-    end
-  )
-
-  -- Limpar o buffer após processar (importante!)
-  if endData then
+  elseif char == "P" then
+    jsonData = jsonData .. buffer:sub(2)
+    return
+  elseif char == "E" then
+    buffer = jsonData .. buffer:sub(2)
     jsonData = ""
   end
 
-  if not json_status then
-    g_logger.error("[Tasks] JSON error: " .. json_data)
-    g_logger.error("[Tasks] Data length: " .. #dataToProcess)
-    g_logger.error("[Tasks] First 200 chars: " .. dataToProcess:sub(1, 200))
-    g_logger.error("[Tasks] Last 200 chars: " .. dataToProcess:sub(-200))
-    jsonData = "" -- Limpar buffer em caso de erro
+  local ok, json_data = pcall(json.decode, buffer)
+  if not ok or type(json_data) ~= "table" then
+    g_logger.error("[Tasks] JSON error: " .. tostring(json_data) .. " (" .. #buffer .. " bytes)")
     return
+  end
+
+  if not tasksWindow then
+    if not g_game.isOnline() then
+      return
+    end
+    create()
   end
 
   local action = json_data.action
@@ -216,207 +165,92 @@ function onExtendedOpcode(protocol, code, buffer)
   end
 end
 
+local function isRecommended(task, level)
+  local range = config.range or 0
+  return task.lvl ~= nil and task.lvl >= level - range and task.lvl <= level + range
+end
+
+local function updateRecommended()
+  local player = g_game.getLocalPlayer()
+  if not player then
+    return
+  end
+  local level = player:getLevel()
+  for _, child in ipairs(tasksWindow.tasksList:getChildren()) do
+    local task = tasks[tonumber(child:getId())]
+    child.info.bonus:setVisible(task ~= nil and isRecommended(task, level))
+  end
+  playerLevel = level
+end
+
 function onTasksConfig(data)
+  if type(data) ~= "table" or not data.kills then
+    return
+  end
   config = data
 
-  tasksWindow.info.kills.bar.min:setText(config.kills.Min)
-  tasksWindow.info.kills.bar.max:setText(config.kills.Max)
-  tasksWindow.info.kills.bar.scroll:setRange(config.kills.Min, config.kills.Max)
-  tasksWindow.info.kills.bar.scroll:setValue(config.kills.Min)
+  local bar = tasksWindow.info.kills.bar
+  bar.min:setText(config.kills.Min)
+  bar.max:setText(config.kills.Max)
+  bar.scroll:setRange(config.kills.Min, config.kills.Max)
+  bar.scroll:setValue(config.kills.Min)
+  bar.value:setText(config.kills.Min)
+  if next(tasks) then
+    updateRecommended()
+  end
 end
 
 function onTasksList(data)
-  tasks = data
-  local localPlayer = g_game.getLocalPlayer()
-  local level = localPlayer:getLevel()
-  for taskId, task in ipairs(data) do
-   -- print("Debug: Processando taskId =", taskId, "task =", task)
+  if type(data) ~= "table" then
+    return
+  end
 
-    -- Criao do widget
-    local widget = g_ui.createWidget("TaskMenuEntry", tasksWindow.tasksList)
+  local list = tasksWindow.tasksList
+  local focused = list:getFocusedChild()
+  local focusedId = focused and focused:getId()
+
+  -- lista chega mais de uma vez (login + refresh): recria do zero.
+  -- O estado de conclusao volta em seguida pelo "active"/"update".
+  list.onChildFocusChange = nil
+  list:destroyChildren()
+  tasks = data
+
+  for taskId, task in ipairs(data) do
+    local widget = g_ui.createWidget("TaskMenuEntry", list)
     widget:setId(taskId)
 
-    -- Verificao do campo 'outfits'
-    if not task.outfits or #task.outfits == 0 then
-        --print("Erro: task.outfits est vazio ou nil para taskId =", taskId)
-    else
-        local outfit = task.outfits[1] -- Acessando o primeiro outfit
-      --  print("Debug: outfit encontrado =", outfit)
-        widget.preview:setOutfit(outfit)
-        widget.preview:setCenter(true)
+    if task.outfits and task.outfits[1] then
+      widget.preview:setOutfit(task.outfits[1])
+      widget.preview:setCenter(true)
     end
 
-    -- Configurao de outras informaes
-    widget.info.title:setText(task.name)
-    widget.info.level:setText("Level " .. task.lvl)
-
-    -- Configurao de bnus com verificao de nvel
-    if not (task.lvl >= level - config.range and task.lvl <= level + config.range) then
-        widget.info.bonus:hide()
-    end
-end
-
-  tasksWindow.tasksList.onChildFocusChange = onTaskSelected
-  onTaskSelected(nil, tasksWindow.tasksList:getChildByIndex(1))
-  playerLevel = g_game.getLocalPlayer():getLevel()
-end
-
-function onTasksActive(data)
-  for _, active in ipairs(data) do
-    local task = tasks[active.taskId]
-    if not task then
-      goto continue
-    end
-    
-    local widget = g_ui.createWidget("TrackerButton", trackerWindow.contentsPanel.trackerPanel)
-    widget:setId(active.taskId)
-    
-    -- Verificação segura de outfits
-    if task.outfits and #task.outfits > 0 then
-      local outfit = task.outfits[1]
-      widget.creature:setOutfit(outfit)
-      widget.creature:setCenter(true)
-    end
-    
-    if task.name:len() > 12 then
-      widget.label:setText(task.name:sub(1, 9) .. "...")
-    else
-      widget.label:setText(task.name)
-    end
-    widget.kills:setText(active.kills .. "/" .. active.required)
-    local percent = active.kills * 100 / active.required
-    setBarPercent(widget, percent)
-    widget.onMouseRelease = onTrackerClick
-    activeTasks[active.taskId] = true
-    
-    ::continue::
+    widget.info.title:setText(task.name or "?")
+    widget.info.level:setText("Level " .. (task.lvl or 0))
   end
-end
+  updateRecommended()
 
-function collectReward(taskId)
-  if not taskId then
-    local focused = tasksWindow.tasksList:getFocusedChild()
-    if not focused then
-      return
-    end
-
-    taskId = tonumber(focused:getId())
+  list.onChildFocusChange = onTaskSelected
+  local toFocus = (focusedId and list:getChildById(focusedId)) or list:getChildByIndex(1)
+  if toFocus then
+    list:focusChild(toFocus, KeyboardFocusReason)
   end
+  onTaskSelected(list, toFocus)
 
-  local protocolGame = g_game.getProtocolGame()
-  if protocolGame then
-    protocolGame:sendExtendedOpcode(OPCODE, json.encode({action = "collect", data = {taskId = taskId}}))
+  -- reaplica o filtro de busca, se houver
+  applySearch()
+end
+
+-- ===================== tracker =====================
+
+local function setBarPercent(widget, percent)
+  if not widget then
+    return
   end
-end
-
-
-
-function onTaskUpdate(data)
-  local widget = trackerWindow.contentsPanel.trackerPanel[tostring(data.taskId)]
-  local task = tasks[data.taskId] -- Get the task object here
-
-  if data.status == 1 then -- Task ativa/em progresso
-    if not widget then
-      widget = g_ui.createWidget("TrackerButton", trackerWindow.contentsPanel.trackerPanel)
-      widget:setId(data.taskId)
-      
-      -- Verificação segura de outfits
-      if task and task.outfits and #task.outfits > 0 then
-        local outfit = task.outfits[1]
-        widget.creature:setOutfit(outfit)
-        widget.creature:setCenter(true)
-      end
-      
-      if task and task.name:len() > 12 then
-        widget.label:setText(task.name:sub(1, 9) .. "...")
-      elseif task then
-        widget.label:setText(task.name)
-      end
-      widget.onMouseRelease = onTrackerClick
-      activeTasks[data.taskId] = true
-    end
-    widget.kills:setText(data.kills .. "/" .. data.required)
-    local percent = data.kills * 100 / data.required
-    setBarPercent(widget, percent)
-    if task then
-        task.isCompleted = false -- Ensure it's not marked as completed if it's active
-    end
-  elseif data.status == 2 then -- Task cancelada
-    activeTasks[data.taskId] = nil
-    if widget then
-      widget:destroy()
-    end
-    if task then
-        task.isCompleted = false -- Ensure it's not marked as completed
-    end
-  elseif data.status == 3 then -- Task concluda
-  --  activeTasks[data.taskId] = nil -- Remove da lista de tasks ativas
-    setBarPercent(widget, 100)
-    if widget then
-      widget.kills:setText("Complete") 
-    end
-    if task then
-        task.isCompleted = true -- Mark the task as completed
-    end
+  if percent ~= percent then -- NaN
+    percent = 0
   end
+  percent = math.max(0, math.min(100, percent))
 
-  local focused = tasksWindow.tasksList:getFocusedChild()
-  if focused and tonumber(focused:getId()) == data.taskId then -- Only update if the selected task is the one being updated
-    onTaskSelected(nil, focused) -- Recalculate button visibility for the focused task
-  end
-end
-
-function onTasksPoints(points)
-  tasksWindow.points:setText("Current Ancestral Tasks Points: " .. points)
-end
-
-function onTasksRanking(data)
-    tasksWindow.ranking:setText("Current Ancestral Ranking: " .. data.rank)
-end
-
-
--- function onTrackerClick(widget, mousePosition, mouseButton)
---   local taskId = tonumber(widget:getId())
---   local menu = g_ui.createWidget("PopupMenu")
---   menu:setGameMenu(true)
---   menu:addOption(
---     "Abandon this task",
---     function()
---       cancel(taskId)
---     end
---   )
---   menu:display(menuPosition)
-
---   return true
--- end
-function onTrackerClick(widget, mousePosition, mouseButton)
-  local taskId = tonumber(widget:getId())
-  local task = tasks[taskId] -- Obtenha o objeto task
-  local menu = g_ui.createWidget("PopupMenu")
-  menu:setGameMenu(true)
-
-  if task and task.isCompleted then
-    menu:addOption(
-      "Collect Reward",
-      function()
-       collectReward(taskId)
-      end
-    )
-  else
-    menu:addOption(
-      "Abandon this task",
-      function()
-        cancel(taskId) 
-      end
-    )
-  end
-
-  menu:display(mousePosition)
-
-  return true
-end
-
-function setBarPercent(widget, percent)
   if percent > 92 then
     widget.killsBar:setBackgroundColor("#00BC00")
   elseif percent > 60 then
@@ -433,178 +267,324 @@ function setBarPercent(widget, percent)
   widget.killsBar:setPercent(percent)
 end
 
-function onTaskSelected(parent, child, reason)
-  if not child then
+local function getTrackerWidget(taskId)
+  return trackerWindow.contentsPanel.trackerPanel:getChildById(tostring(taskId))
+end
+
+local function getOrCreateTrackerWidget(taskId)
+  local widget = getTrackerWidget(taskId)
+  if widget then
+    return widget
+  end
+
+  widget = g_ui.createWidget("TrackerButton", trackerWindow.contentsPanel.trackerPanel)
+  widget:setId(taskId)
+  widget.onMouseRelease = onTrackerClick
+
+  local task = tasks[taskId]
+  if task then
+    if task.outfits and task.outfits[1] then
+      widget.creature:setOutfit(task.outfits[1])
+      widget.creature:setCenter(true)
+    end
+    local name = task.name or "?"
+    if name:len() > 12 then
+      name = name:sub(1, 9) .. "..."
+    end
+    widget.label:setText(name)
+  end
+  return widget
+end
+
+local function setTrackerCompleted(widget)
+  setBarPercent(widget, 100)
+  widget.kills:setText("Complete")
+end
+
+local function setTrackerProgress(widget, kills, required)
+  kills = tonumber(kills) or 0
+  required = tonumber(required) or 0
+  widget.kills:setText(kills .. "/" .. required)
+  setBarPercent(widget, required > 0 and kills * 100 / required or 0)
+end
+
+local function setCompleted(taskId, completed)
+  if tasks[taskId] then
+    tasks[taskId].isCompleted = completed
+  end
+end
+
+function onTasksActive(data)
+  if type(data) ~= "table" then
     return
   end
 
-  local taskId = tonumber(child:getId())
-  local task = tasks[taskId]
+  -- lista completa das ativas: recria o tracker do zero
+  trackerWindow.contentsPanel.trackerPanel:destroyChildren()
+  activeTasks = {}
+  for _, task in pairs(tasks) do
+    task.isCompleted = false
+  end
 
-  -- Ensure 'task' and 'task.rewards' exist before iterating
-  tasksWindow.info.rewards:destroyChildren()
-  if task and task.rewards then
-    for _, reward in ipairs(task.rewards) do
-      local widget = g_ui.createWidget("Label", tasksWindow.info.rewards)
-      widget:setTextAlign(AlignCenter)
-      if reward.type == RewardType.Points then
-        widget:setText("Tasks Points: " .. reward.value)
-      elseif reward.type == RewardType.Ranking then
-        widget:setText("Ranking Points: " .. reward.value)
-      elseif reward.type == RewardType.Experience then
-        widget:setText("Experience: " .. reward.value)
-      elseif reward.type == RewardType.Gold then
-        widget:setText("Gold: " .. reward.value)
-      elseif reward.type == RewardType.Item then
-        widget:setText(reward.amount .. "x " .. reward.name)
-      elseif reward.type == RewardType.Storage then
-        widget:setText(reward.desc)
-      elseif reward.type == RewardType.Teleport then
-        widget:setText("Teleport to " .. reward.desc)
+  for _, active in ipairs(data) do
+    local taskId = active.taskId
+    if taskId and tasks[taskId] then
+      local widget = getOrCreateTrackerWidget(taskId)
+      activeTasks[taskId] = true
+      -- servidor zera os storages ao concluir: required 0 = concluida
+      if (tonumber(active.required) or 0) <= 0 then
+        setCompleted(taskId, true)
+        setTrackerCompleted(widget)
+      else
+        setTrackerProgress(widget, active.kills, active.required)
       end
     end
   end
 
-  -- Ensure 'task' and 'task.mobs' exist before iterating
+  refreshSelectedButtons()
+end
+
+function onTaskUpdate(data)
+  if type(data) ~= "table" or not data.taskId then
+    return
+  end
+  local taskId = data.taskId
+
+  if data.status == 1 then -- em progresso
+    local widget = getOrCreateTrackerWidget(taskId)
+    activeTasks[taskId] = true
+    setCompleted(taskId, false)
+    setTrackerProgress(widget, data.kills, data.required)
+  elseif data.status == 2 then -- abandonada ou recompensa coletada
+    activeTasks[taskId] = nil
+    setCompleted(taskId, false)
+    local widget = getTrackerWidget(taskId)
+    if widget then
+      widget:destroy()
+    end
+  elseif data.status == 3 then -- concluida, aguardando coleta
+    local widget = getOrCreateTrackerWidget(taskId)
+    activeTasks[taskId] = true
+    setCompleted(taskId, true)
+    setTrackerCompleted(widget)
+  end
+
+  refreshSelectedButtons()
+end
+
+function onTasksPoints(points)
+  tasksWindow.points:setText("Current Ancestral Tasks Points: " .. tostring(points or 0))
+end
+
+function onTasksRanking(data)
+  -- servidor manda rank nil quando o player tem 0 pontos de ranking
+  local rank = type(data) == "table" and data.rank or nil
+  tasksWindow.ranking:setText("Current Ancestral Ranking: " .. tostring(rank or "None"))
+end
+
+function onTrackerClick(widget, mousePosition, mouseButton)
+  if mouseButton ~= MouseRightButton and mouseButton ~= MouseLeftButton then
+    return false
+  end
+
+  local taskId = tonumber(widget:getId())
+  local task = tasks[taskId]
+  local menu = g_ui.createWidget("PopupMenu")
+  menu:setGameMenu(true)
+
+  if task and task.isCompleted then
+    menu:addOption("Collect Reward", function() collectReward(taskId) end)
+  else
+    menu:addOption("Abandon this task", function() cancel(taskId) end)
+  end
+
+  menu:display(mousePosition)
+  return true
+end
+
+-- ===================== janela =====================
+
+local function getFocusedTaskId()
+  if not tasksWindow then
+    return nil
+  end
+  local focused = tasksWindow.tasksList:getFocusedChild()
+  return focused and tonumber(focused:getId())
+end
+
+function refreshSelectedButtons()
+  if not tasksWindow then
+    return
+  end
+  local taskId = getFocusedTaskId()
+  local task = taskId and tasks[taskId]
+
+  local state = "none"
+  if task and task.isCompleted then
+    state = "collect"
+  elseif task and activeTasks[taskId] then
+    state = "cancel"
+  elseif task then
+    state = "start"
+  end
+
+  tasksWindow.start:setVisible(state == "start")
+  tasksWindow.cancel:setVisible(state == "cancel")
+  tasksWindow.collect:setVisible(state == "collect")
+end
+
+function onTaskSelected(parent, child, reason)
+  if not child then
+    refreshSelectedButtons()
+    return
+  end
+
+  local task = tasks[tonumber(child:getId())]
+
+  tasksWindow.info.rewards:destroyChildren()
+  if task and task.rewards then
+    for _, reward in ipairs(task.rewards) do
+      local text
+      if reward.type == RewardType.Points then
+        text = "Tasks Points: " .. tostring(reward.value)
+      elseif reward.type == RewardType.Ranking then
+        text = "Ranking Points: " .. tostring(reward.value)
+      elseif reward.type == RewardType.Experience then
+        text = "Experience: " .. tostring(reward.value)
+      elseif reward.type == RewardType.Gold then
+        text = "Gold: " .. tostring(reward.value)
+      elseif reward.type == RewardType.Item then
+        text = tostring(reward.amount) .. "x " .. tostring(reward.name)
+      elseif reward.type == RewardType.Storage then
+        text = tostring(reward.desc)
+      elseif reward.type == RewardType.Teleport then
+        text = "Teleport to " .. tostring(reward.desc)
+      end
+      if text then
+        local widget = g_ui.createWidget("Label", tasksWindow.info.rewards)
+        widget:setTextAlign(AlignCenter)
+        widget:setText(text)
+      end
+    end
+  end
+
   tasksWindow.info.monsters:destroyChildren()
-  if task and task.mobs and task.outfits then
+  if task and task.mobs then
     for id, monster in ipairs(task.mobs) do
       local widget = g_ui.createWidget("UICreature", tasksWindow.info.monsters)
-      -- Verificação segura de outfits
-      if task.outfits[id] then
-        local outfit = task.outfits[id]
-        widget:setOutfit(outfit)
+      if task.outfits and task.outfits[id] then
+        widget:setOutfit(task.outfits[id])
         widget:setCenter(true)
       end
       widget:setPhantom(false)
       widget:setTooltip(monster)
     end
   end
-  
-  if task and task.isCompleted then
-    print("Valor: ", task.isCompleted)
-  end
-  
-  if activeTasks[taskId] and task and not task.isCompleted then -- Check if the task is present in the 'activeTasks' table
-    tasksWindow.start:hide()
-    tasksWindow.cancel:show()
-    tasksWindow.collect:hide()
 
-  elseif task and task.isCompleted then -- Assuming 'task.isCompleted' is a boolean flag set by onTaskUpdate
-    tasksWindow.start:hide()
-    tasksWindow.cancel:hide()
-    tasksWindow.collect:show()
-  else
-    -- Se a task no est ativa nem concluda, assume-se que pode ser iniciada
-    tasksWindow.start:show()
-    tasksWindow.cancel:hide()
-    tasksWindow.collect:hide()
-  end
+  -- bonus depende da task selecionada
+  local scroll = tasksWindow.info.kills.bar.scroll
+  onKillsValueChange(scroll, scroll:getValue())
+  refreshSelectedButtons()
 end
+
 function onKillsValueChange(widget, value, delta)
+  if not tasksWindow then
+    return
+  end
+  local bonuses = tasksWindow.info.kills.bonuses
   tasksWindow.info.kills.bar.value:setText(value)
 
-  local focused = tasksWindow.tasksList:getFocusedChild()
-  if not focused then
+  bonuses.none:show()
+  bonuses.points:hide()
+  bonuses.exp:hide()
+  bonuses.gold:hide()
+
+  local taskId = getFocusedTaskId()
+  local task = taskId and tasks[taskId]
+  local step = tonumber(config.bonus)
+  if not task or not task.rewards or not step or step <= 0 then
     return
   end
 
-  local taskId = tonumber(focused:getId())
-  local task = tasks[taskId]
-
-  local bonus = math.floor((math.max(0, value - config.bonus) / config.bonus) + 0.5)
+  -- mesma formula do servidor (Player:addTaskReward)
+  local bonus = math.floor((math.max(0, value - step) / step) + 0.5)
   if bonus == 0 then
-    tasksWindow.info.kills.bonuses.none:show()
-    tasksWindow.info.kills.bonuses.points:hide()
-    tasksWindow.info.kills.bonuses.exp:hide()
-    tasksWindow.info.kills.bonuses.gold:hide()
-  else
-    tasksWindow.info.kills.bonuses.none:hide()
-    tasksWindow.info.kills.bonuses.points:hide()
-    tasksWindow.info.kills.bonuses.exp:hide()
-    tasksWindow.info.kills.bonuses.gold:hide()
+    return
+  end
 
-    for _, reward in ipairs(task.rewards) do
-      if reward.type == RewardType.Points then
-        local finalBonus = bonus * config.points
-        tasksWindow.info.kills.bonuses.points:show()
-        tasksWindow.info.kills.bonuses.points:setText("+" .. finalBonus .. "% Tasks Points")
-      elseif reward.type == RewardType.Experience then
-        local finalBonus = bonus * config.exp
-        tasksWindow.info.kills.bonuses.exp:show()
-        tasksWindow.info.kills.bonuses.exp:setText("+" .. finalBonus .. "% Exp")
-      elseif reward.type == RewardType.Gold then
-        local finalBonus = bonus * config.gold
-        tasksWindow.info.kills.bonuses.gold:show()
-        tasksWindow.info.kills.bonuses.gold:setText("+" .. finalBonus .. "% Gold")
+  for _, reward in ipairs(task.rewards) do
+    if reward.type == RewardType.Points and config.points then
+      bonuses.points:setText("+" .. (bonus * config.points) .. "% Tasks Points")
+      bonuses.points:show()
+      bonuses.none:hide()
+    elseif reward.type == RewardType.Experience and config.exp then
+      bonuses.exp:setText("+" .. (bonus * config.exp) .. "% Exp")
+      bonuses.exp:show()
+      bonuses.none:hide()
+    elseif reward.type == RewardType.Gold and config.gold then
+      bonuses.gold:setText("+" .. (bonus * config.gold) .. "% Gold")
+      bonuses.gold:show()
+      bonuses.none:hide()
+    end
+  end
+end
+
+function applySearch()
+  if not tasksWindow then
+    return
+  end
+  local text = tasksWindow.searchInput:getText():lower()
+
+  for _, child in ipairs(tasksWindow.tasksList:getChildren()) do
+    local found = text:len() == 0
+    local task = tasks[tonumber(child:getId())]
+    if not found and task then
+      found = task.name ~= nil and task.name:lower():find(text, 1, true) ~= nil
+      if not found and task.mobs then
+        for _, mob in ipairs(task.mobs) do
+          if mob:lower():find(text, 1, true) then
+            found = true
+            break
+          end
+        end
       end
     end
+    child:setVisible(found)
   end
 end
 
 function onSearch()
-  scheduleEvent(
-    function()
-      local searchInput = tasksWindow.searchInput
-      local text = searchInput:getText():lower()
-
-      if text:len() >= 1 then
-        local children = tasksWindow.tasksList:getChildren()
-        for i, child in ipairs(children) do
-          local found = false
-          for _, mob in ipairs(tasks[i].mobs) do
-            if mob:lower():find(text) then
-              found = true
-              break
-            end
-          end
-
-          if found then
-            child:show()
-          else
-            child:hide()
-          end
-        end
-      else
-        local children = tasksWindow.tasksList:getChildren()
-        for _, child in ipairs(children) do
-          child:show()
-        end
-      end
-    end,
-    50
-  )
+  -- onKeyPress roda antes do texto mudar
+  scheduleEvent(applySearch, 50)
 end
 
 function start()
-  local focused = tasksWindow.tasksList:getFocusedChild()
-  local taskId = tonumber(focused:getId())
-  local kills = tasksWindow.info.kills.bar.scroll:getValue()
-
-  local protocolGame = g_game.getProtocolGame()
-  if protocolGame then
-    protocolGame:sendExtendedOpcode(OPCODE, json.encode({action = "start", data = {taskId = taskId, kills = kills}}))
+  local taskId = getFocusedTaskId()
+  if not taskId then
+    return
   end
+  local kills = tasksWindow.info.kills.bar.scroll:getValue()
+  sendAction("start", {taskId = taskId, kills = kills})
 end
 
 function cancel(taskId)
-  if not taskId then
-    local focused = tasksWindow.tasksList:getFocusedChild()
-    if not focused then
-      return
-    end
-
-    taskId = tonumber(focused:getId())
+  taskId = taskId or getFocusedTaskId()
+  if taskId then
+    sendAction("cancel", taskId)
   end
+end
 
-  local protocolGame = g_game.getProtocolGame()
-  if protocolGame then
-    protocolGame:sendExtendedOpcode(OPCODE, json.encode({action = "cancel", data = taskId}))
+function collectReward(taskId)
+  taskId = taskId or getFocusedTaskId()
+  if taskId then
+    sendAction("collect", {taskId = taskId})
   end
 end
 
 function onTrackerClose()
-  trackerButton:setOn(false)
+  if trackerButton then
+    trackerButton:setOn(false)
+  end
 end
 
 function toggleTracker()
@@ -612,23 +592,14 @@ function toggleTracker()
     return
   end
 
-  if trackerButton:isOn() then
+  if trackerWindow:isVisible() then
     trackerWindow:close()
-    trackerButton:setOn(false)
   else
     trackerWindow:open()
-    trackerButton:setOn(true)
   end
-end
-
-function toggle()
-  if not tasksWindow then
-    return
+  if trackerButton then
+    trackerButton:setOn(trackerWindow:isVisible())
   end
-  if tasksWindow:isVisible() then
-    return hide()
-  end
-  show()
 end
 
 function show()
@@ -636,43 +607,16 @@ function show()
     return
   end
 
-  local level = g_game.getLocalPlayer():getLevel()
-  if playerLevel ~= level then
-    local children = tasksWindow.tasksList:getChildren()
-    for taskId, child in ipairs(children) do
-      local task = tasks[taskId]
-      if task.lvl >= level - config.range and task.lvl <= level + config.range then
-        child.info.bonus:show()
-      else
-        child.info.bonus:hide()
-      end
-    end
-    playerLevel = level
+  local player = g_game.getLocalPlayer()
+  if player and player:getLevel() ~= playerLevel then
+    updateRecommended()
   end
-
-  local focused = tasksWindow.tasksList:getFocusedChild()
-  if focused then
-    local taskId = tonumber(focused:getId())
-    local task = tasks[taskId] -- Obtenha a task para verificar 'isCompleted'
-
-    if activeTasks[taskId] then
-      tasksWindow.start:hide()
-      tasksWindow.cancel:show()
-      tasksWindow.collect:hide()
-    elseif task and task.isCompleted then -- Verifica se a task est concluda
-      tasksWindow.start:hide()
-      tasksWindow.cancel:hide()
-      tasksWindow.collect:show()
-    else
-      tasksWindow.start:show()
-      tasksWindow.cancel:hide()
-      tasksWindow.collect:hide()
-    end
-  end
+  refreshSelectedButtons()
 
   tasksWindow:show()
   tasksWindow:raise()
   tasksWindow:focus()
+  if openTasksButton then openTasksButton:setOn(true) end
 end
 
 function hide()
@@ -680,4 +624,21 @@ function hide()
     return
   end
   tasksWindow:hide()
+  if openTasksButton then openTasksButton:setOn(false) end
+end
+
+function toggle()
+  if not tasksWindow then
+    return
+  end
+  if tasksWindow:isVisible() then
+    hide()
+  else
+    show()
+  end
+end
+
+-- usado pelo botao do sidemenu
+function toggleTasksPanel()
+  toggle()
 end
