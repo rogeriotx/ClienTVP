@@ -928,18 +928,18 @@ function processMouseAction(menuPosition, mouseButton, autoWalkPos, lookThing, u
         return true
       end
       return true
-    elseif useThing and keyboardModifiers == KeyboardShiftModifier and (mouseButton == MouseRightButton) then
-      if useThing:isContainer() then
-          if modules.client_options.getOption('openContainerInNewWindow') then
-            g_game.open(useThing)
-            modules.game_containers.setOpenWideNextContainer(true)
-            scheduleEvent(function() modules.game_containers.setOpenWideNextContainer(false) end, 80)
-          else
-            g_game.open(useThing, useThing:getParentContainer())
-          end
-      elseif creatureThing and modules.client_options.getOption('shiftRighClickFollowCreature') then
-          g_game.follow(creatureThing)
+    elseif useThing and keyboardModifiers == KeyboardShiftModifier and mouseButton == MouseRightButton and useThing:isContainer() then
+      if modules.client_options.getOption('openContainerInNewWindow') then
+        g_game.open(useThing)
+        modules.game_containers.setOpenWideNextContainer(true)
+        scheduleEvent(function() modules.game_containers.setOpenWideNextContainer(false) end, 80)
+      else
+        g_game.open(useThing, useThing:getParentContainer())
       end
+      return true
+    elseif creatureThing and creatureThing ~= g_game.getLocalPlayer() and keyboardModifiers == KeyboardShiftModifier and mouseButton == MouseRightButton and modules.client_options.getOption('shiftRighClickFollowCreature') then
+      g_game.follow(creatureThing)
+      return true
     elseif lookThing and keyboardModifiers == KeyboardShiftModifier and (mouseButton == MouseLeftButton or mouseButton == MouseRightButton) then
       g_game.look(lookThing) 
       return true
@@ -1125,7 +1125,7 @@ function openPanelLeft(button)
   elseif ( button:getId() == "backLeft" ) then
     value = value >= 0 and value - 1 or value
   end
-  options.setOption('leftPanels', value)
+  options.setOption('leftPanels', value, false, true)
   refreshViewMode()
 end
 
@@ -1138,7 +1138,7 @@ function openPanelRight(button)
     value = value >= 0 and value - 1 or value
   end
   value = math.max(1, value)
-  options.setOption('rightPanels', value)
+  options.setOption('rightPanels', value, false, true)
   refreshViewMode()
 end
 
@@ -1332,7 +1332,7 @@ function refreshViewMode()
   else
     -- remove
     if gameRightPanels:getChildCount() >= 2 then
-      TopRightPanel:moveTo(gameLeftPanels:getChildByIndex(-2))
+      TopRightPanel:moveTo(gameRightPanels:getChildByIndex(2))
     else
       TopRightPanel:moveTo(gameRightPanels:getChildByIndex(1))
     end

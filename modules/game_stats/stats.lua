@@ -4,10 +4,10 @@ updateEvent = nil
 function init()
   ui = g_ui.loadUI('stats', modules.game_interface.getMapPanel())
   
-  if not modules.client_options.getOption("showPing") then
+  if not modules.client_options.getOption("showFps") then
     ui.fps:hide()
   end
-  if not modules.client_options.getOption("showFps") then
+  if not modules.client_options.getOption("showPing") then
     ui.ping:hide()
   end
   
