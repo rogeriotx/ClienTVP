@@ -1,9 +1,12 @@
 local OPCODE = 61
-local window, creatureBarHP, creatureHP, creatureName = nil
+local window, creatureBarHP, creatureHP, creatureName, creatureSpecial = nil
 local focusedBoss = 0
 local focusedMob = 0
 
 function init()
+	-- sem este registro o client descarta o opcode 61 enviado pelo servidor
+	ProtocolGame.registerExtendedOpcode(OPCODE, onExtendedOpcode)
+
 	connect(g_game, {
 		onGameStart = create,
 		onGameEnd = destroy,
@@ -13,7 +16,6 @@ function init()
 	})
 	connect(Creature, {
 		onHealthPercentChange = onHealthPercentChange,
-		onSpecialPercentChange = onSpecialPercentChange,
 		onAppear = onCreatureAppear,
 		onDisappear = onCreatureDisappear
 	})
@@ -24,6 +26,8 @@ function init()
 end
 
 function terminate()
+	ProtocolGame.unregisterExtendedOpcode(OPCODE, onExtendedOpcode)
+
 	disconnect(g_game, {
 		onGameStart = create,
 		onGameEnd = destroy,
@@ -33,7 +37,6 @@ function terminate()
 	})
 	disconnect(Creature, {
 		onHealthPercentChange = onHealthPercentChange,
-		onSpecialPercentChange = onSpecialPercentChange,
 		onAppear = onCreatureAppear,
 		onDisappear = onCreatureDisappear
 	})
@@ -79,13 +82,13 @@ function onExtendedOpcode(protocol, code, buffer)
 		return json.decode(buffer)
 	end)
 
-	if not json_status then
-		g_logger.error("[Boss Bar] JSON error: " .. data)
+	if not json_status or type(json_data) ~= "table" then
+		g_logger.error("[Boss Bar] JSON error: " .. tostring(buffer))
 
 		return false
 	end
 
-	if json_data.action == "show" then
+	if json_data.action == "show" and type(json_data.data) == "table" then
 		show(json_data.data)
 	elseif json_data.action == "hide" then
 		hide()
@@ -93,10 +96,19 @@ function onExtendedOpcode(protocol, code, buffer)
 end
 
 function show(data)
-	focusedBoss = data.cid
-	creatureName:setText(data.name)
-	creatureHP:setText(data.health .. "%")
-	creatureSpecial:setPercent(data.health)
+	if not window then
+		create()
+	end
+	if not window then
+		return
+	end
+
+	local health = tonumber(data.health) or 100
+	focusedBoss = tonumber(data.cid) or 0
+	focusedMob = 0
+	creatureName:setText(data.name or "")
+	creatureHP:setText(health .. "%")
+	creatureSpecial:setPercent(health)
 	window:show()
 end
 
@@ -104,7 +116,9 @@ function hide()
 	focusedBoss = 0
 	focusedMob = 0
 
-	window:hide()
+	if window then
+		window:hide()
+	end
 end
 
 bossBarEnabled = true
@@ -228,6 +242,10 @@ local bossNames = {
 }
 
 function checkBossName(name)
+    -- estatua do Santuario de Cla e renomeada para "Santuario de <guild>" no servidor
+    if string.lower(name):find("^santuario de ") then
+        return true
+    end
     for _, bossName in ipairs(bossNames) do
         if string.lower(name) == string.lower(bossName) then
             return true
@@ -242,6 +260,7 @@ function onAttackingCreatureChange(creature, oldCreature)
             return
         end
         if creature and checkBossName(creature:getName()) then
+            creatureName:setText(creature:getName())
             creatureHP:setText(creature:getHealthPercent() .. "%")
             creatureSpecial:setPercent(creature:getHealthPercent())
             focusedMob = creature:getId()
@@ -287,14 +306,6 @@ function onHealthPercentChange(creature, health)
 	end
 end
 
-function onSpecialPercentChange(creature, special)
-	if special > 0 then
-		if not creatureSpecial:isVisible() then
-			creatureSpecial:setVisible(true)
-		end
-		creatureSpecial:setPercent(special)
-	else
-		creatureSpecial:setVisible(false)
-	end
-end
+-- onSpecialPercentChange removido: "special" e a propria barra de HP, e o handler
+-- escondia a barra sempre que qualquer criatura vinha com special = 0.
 
