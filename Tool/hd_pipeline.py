@@ -532,57 +532,143 @@ def png_size(path):
     return struct.unpack('>II', head[16:24])
 
 
-def cmd_pack(o):
+def scan_pngs(png_dir):
+    """[(sid, nome, bytes, mtime)] ordenado por id; o scandir ja traz size/mtime sem abrir os arquivos"""
     files = []
-    for fn in os.listdir(o.png):
-        m = re.fullmatch(r'(\d+)\.png', fn, re.I)
-        if m:
-            files.append((int(m.group(1)), fn))
+    with os.scandir(png_dir) as it:
+        for e in it:
+            m = re.fullmatch(r'(\d+)\.png', e.name, re.I)
+            if m and e.is_file():
+                st = e.stat()
+                files.append((int(m.group(1)), e.name, st.st_size, st.st_mtime))
     files.sort()
-    if not files:
-        raise SystemExit('nenhum <id>.png em ' + o.png)
-    bad = [fn for _, fn in files if png_size(os.path.join(o.png, fn)) != (o.size, o.size)]
+    return files
+
+
+def pack_parts(files, ids_per_file, name):
+    """divide por FAIXA DE IDS (sprite N -> arquivo (N-1)//ids_per_file), nao por quantidade:
+    assim um sprite novo/alterado so mexe no .cwm da faixa dele"""
+    parts = {}
+    for f in files:
+        parts.setdefault((f[0] - 1) // ids_per_file, []).append(f)
+    return {'%s%s.cwm' % (name, '' if k == 0 else k): part for k, part in sorted(parts.items())}
+
+
+def check_png_sizes(png_dir, files, size):
+    bad = [f[1] for f in files if png_size(os.path.join(png_dir, f[1])) != (size, size)]
     if bad:
         raise SystemExit('%d PNGs nao sao %dx%d (ex: %s) - o client exige tamanho exato'
-                         % (len(bad), o.size, o.size, ', '.join(bad[:5])))
+                         % (len(bad), size, size, ', '.join(bad[:5])))
+
+
+def write_cwm(path, png_dir, part, size, sig):
+    """grava em .tmp e troca no fim: um pack interrompido nao deixa .cwm pela metade na pasta do client"""
+    meta, off = bytearray(), 0
+    for sid, fn, sz, _ in part:
+        nm = ('%d.png' % sid).encode()
+        meta += struct.pack('<IIH', off, sz, len(nm)) + nm
+        off += sz
+    tmp = path + '.tmp'
+    with open(tmp, 'wb') as out:
+        if sig:
+            out.write(struct.pack('<BHIII', 2, size, sig[0], sig[1], len(part)))
+        else:
+            out.write(struct.pack('<BHI', 1, size, len(part)))
+        out.write(meta)
+        for sid, fn, sz, _ in part:
+            with open(os.path.join(png_dir, fn), 'rb') as f:
+                data = f.read()
+            if len(data) != sz:
+                os.remove(tmp)
+                raise SystemExit('%s mudou de tamanho durante o pack (upscale ainda rodando?)' % fn)
+            out.write(data)
+    os.replace(tmp, path)
+
+
+def spr_signature(things_dir):
+    flags = read_otfi(things_dir)
+    spr = Spr(os.path.join(things_dir, 'Tibia.spr'), flags['extended'], flags['transparency'])
+    return (struct.unpack_from('<I', spr.mm, 0)[0], spr.count)
+
+
+def cmd_pack(o):
+    files = scan_pngs(o.png)
+    if not files:
+        raise SystemExit('nenhum <id>.png em ' + o.png)
     os.makedirs(o.out, exist_ok=True)
-    old = [f for f in os.listdir(o.out) if f.lower().endswith(('.cwm', '.cwm.enc'))]
-    if old:
-        if not o.force:
-            raise SystemExit('ja existem %s em %s. O client carrega TODOS os .cwm da pasta e o primeiro '
-                             'id carregado vence: use --force para apaga-los.' % (old, o.out))
-        for f in old:
-            os.remove(os.path.join(o.out, f))
     sig = None
     if o.things:
-        flags = read_otfi(o.things)
-        spr = Spr(os.path.join(o.things, 'Tibia.spr'), flags['extended'], flags['transparency'])
-        sig = (struct.unpack_from('<I', spr.mm, 0)[0], spr.count)
+        sig = spr_signature(o.things)
         print('cwm v2 com assinatura do Tibia.spr: %08X, %d sprites' % sig)
     else:
         print('aviso: sem --things o .cwm sai no formato v1 (o client nao consegue conferir se e do mesmo .spr)')
-    parts = [files[i:i + o.per_file] for i in range(0, len(files), o.per_file)]
-    for k, part in enumerate(parts):
-        name = '%s%s.cwm' % (o.name, '' if k == 0 else k)
-        meta, off, sizes = bytearray(), 0, []
-        for sid, fn in part:
-            sz = os.path.getsize(os.path.join(o.png, fn))
-            nm = ('%d.png' % sid).encode()
-            meta += struct.pack('<IIH', off, sz, len(nm)) + nm
-            off += sz
-            sizes.append(sz)
-        with open(os.path.join(o.out, name), 'wb') as out:
-            if sig:
-                out.write(struct.pack('<BHIII', 2, o.size, sig[0], sig[1], len(part)))
-            else:
-                out.write(struct.pack('<BHI', 1, o.size, len(part)))
-            out.write(meta)
-            for sid, fn in part:
-                with open(os.path.join(o.png, fn), 'rb') as f:
-                    shutil.copyfileobj(f, out)
+    parts = pack_parts(files, o.per_file, o.name)
+    old = [f for f in os.listdir(o.out) if f.lower().endswith(('.cwm', '.cwm.enc'))]
+
+    if o.incremental:
+        return pack_incremental(o, files, parts, old, sig)
+
+    check_png_sizes(o.png, files, o.size)
+    if old:
+        if not o.force:
+            raise SystemExit('ja existem %s em %s. O client carrega TODOS os .cwm da pasta e o primeiro '
+                             'id carregado vence: use --force para apaga-los (ou --incremental).' % (old, o.out))
+        for f in old:
+            os.remove(os.path.join(o.out, f))
+    for name, part in parts.items():
+        write_cwm(os.path.join(o.out, name), o.png, part, o.size, sig)
         print('%s: %d sprites, %.1f MB' % (name, len(part), os.path.getsize(os.path.join(o.out, name)) / 1e6))
-    tot = sum(os.path.getsize(os.path.join(o.png, fn)) for _, fn in files)
+    tot = sum(f[2] for f in files)
     print('total %.0f MB (o client mantem tudo isso na RAM com o HD carregado)' % (tot / 1e6))
+
+
+def pack_incremental(o, files, parts, old, sig):
+    """regrava so os .cwm cuja faixa mudou (PNG novo, removido, de outro tamanho ou mais novo que o .cwm);
+    nos outros so atualiza a assinatura do .spr no cabecalho (8 bytes), que muda sempre que o spr cresce"""
+    if not sig:
+        raise SystemExit('--incremental precisa de --things (a assinatura do .spr tem de ir em todos os .cwm)')
+    enc = [f for f in old if f.lower().endswith('.enc')]
+    if enc:
+        raise SystemExit('%s sao criptografados: nao da para comparar. Use --force para reempacotar tudo.' % enc)
+    rewrite, resign, same = [], [], []
+    for name, part in parts.items():
+        path = os.path.join(o.out, name)
+        if name not in old:
+            rewrite.append((name, 'novo'))
+            continue
+        size, _, entries, csig = read_cwm_index(path, want_sig=True)
+        mtime = os.path.getmtime(path)
+        if size != o.size:
+            rewrite.append((name, 'tamanho %d -> %d' % (size, o.size)))
+        elif csig is None:
+            rewrite.append((name, 'formato v1'))
+        elif [(n, s) for n, _, s in entries] != [('%d.png' % f[0], f[2]) for f in part]:
+            have = {n for n, _, _ in entries}; want = {'%d.png' % f[0] for f in part}
+            rewrite.append((name, '+%d -%d sprites, ou PNG de outro tamanho' % (len(want - have), len(have - want))))
+        elif any(f[3] > mtime for f in part):
+            rewrite.append((name, '%d PNGs mais novos que o .cwm' % sum(f[3] > mtime for f in part)))
+        elif tuple(csig) != sig:
+            resign.append(name)
+        else:
+            same.append(name)
+    extra = [f for f in old if f not in parts]
+
+    for name, why in rewrite:
+        part = parts[name]
+        check_png_sizes(o.png, part, o.size)
+        write_cwm(os.path.join(o.out, name), o.png, part, o.size, sig)
+        print('%s: regravado (%s) - %d sprites, %.1f MB'
+              % (name, why, len(part), os.path.getsize(os.path.join(o.out, name)) / 1e6))
+    for name in resign:
+        with open(os.path.join(o.out, name), 'r+b') as f:
+            f.seek(3)  # u8 versao + u16 tamanho, depois u32 assinatura + u32 quantidade
+            f.write(struct.pack('<II', sig[0], sig[1]))
+        print('%s: so a assinatura do .spr atualizada' % name)
+    for name in extra:
+        os.remove(os.path.join(o.out, name))
+        print('%s: apagado (nao corresponde a nenhuma faixa de ids)' % name)
+    print('incremental: %d regravados, %d so assinatura, %d sem mudanca, %d apagados'
+          % (len(rewrite), len(resign), len(same), len(extra)))
 
 
 def read_cwm_index(path, want_sig=False):
@@ -700,9 +786,12 @@ def main():
     p.add_argument('--png', required=True)
     p.add_argument('--out', required=True, help='pasta de destino (ex: data/things/800)')
     p.add_argument('--size', type=int, default=64)
-    p.add_argument('--per-file', type=int, default=20000, help='sprites por arquivo .cwm')
+    p.add_argument('--per-file', type=int, default=20000,
+                   help='faixa de ids por arquivo .cwm (sprite N vai para o arquivo (N-1)//per-file)')
     p.add_argument('--name', default='Tibia')
     p.add_argument('--force', action='store_true', help='apaga .cwm antigos da pasta de destino')
+    p.add_argument('--incremental', action='store_true',
+                   help='so regrava os .cwm cuja faixa de ids mudou; nos outros atualiza a assinatura do .spr')
     p.add_argument('--things', help='pasta do Tibia.spr: grava a assinatura dele no .cwm (v2), '
                                     'para o client recusar um HD de outro .spr')
 
