@@ -131,6 +131,25 @@ void Texture::update()
     }
 }
 
+void Texture::generateMipmaps()
+{
+    update();
+    glBindTexture(GL_TEXTURE_2D, m_id);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    if (!m_hasMipmaps) {
+        m_hasMipmaps = true;
+        setupFilters();
+    }
+}
+
+void Texture::removeMipmaps()
+{
+    if (!m_hasMipmaps)
+        return;
+    m_hasMipmaps = false;
+    m_needsUpdate = true;
+}
+
 bool Texture::buildHardwareMipmaps()
 {
     m_buildHardwareMipmaps = true;

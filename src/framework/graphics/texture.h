@@ -42,6 +42,10 @@ public:
     virtual void setSmooth(bool smooth);
     virtual void setRepeat(bool repeat);
     virtual bool buildHardwareMipmaps();
+    // Regenera os mipmaps a partir do nivel 0 (so na thread grafica). Usado no framebuffer
+    // do mapa em HD: ele e desenhado maior e reduzido para a tela sem serrilhar.
+    void generateMipmaps();
+    void removeMipmaps();
     void setTime(ticks_t time) { m_time = time; }
     void setCanCache(bool canCache)
     {

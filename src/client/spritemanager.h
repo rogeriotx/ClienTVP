@@ -24,6 +24,7 @@
 #define SPRITEMANAGER_H
 
 #include "const.h"
+#include <atomic>
 #include <framework/core/declarations.h>
 #include <framework/graphics/declarations.h>
 
@@ -62,9 +63,25 @@ public:
         }
     }
     void setHDMode(bool value);
-    bool isHdMod() const { return m_isHdMod; }
+    // sem const: o binder de Lua (luabinder) nao aceita metodos const
+    bool isHdMod() { return m_isHdMod; }
+    bool isHDAvailable() { return m_hdAvailable; }
+    std::string getHDError() { return m_hdError; }
+    int getHDMissingCount() { return m_cwmMissing; }
 
 private:
+    struct CwmHeader {
+        std::string file;
+        int spriteSize = 0;
+        bool hasSignature = false;
+        uint32 sprSignature = 0;
+        uint32 sprCount = 0;
+    };
+
+    void validateHd();
+    void disableHd(const std::string& reason);
+    bool isCasualSpriteEmpty(int id);
+
 	static constexpr float REFERENCE_SPRITE_SIZE = 32.0f;
     static constexpr const char* PATH_SPRITES = "/data/things/800/Tibia"; // pbOT server 8.00
     bool loadCasualSpr(std::string file);
@@ -72,8 +89,13 @@ private:
 
     ImagePtr getSpriteImageCasual(int id);
     ImagePtr getSpriteImageHd(int id);
-    bool m_loaded = false;
+    std::atomic_bool m_loaded = false; // escrito pela thread de carregamento
     bool m_isHdMod = false;
+    bool m_hdAvailable = false;
+    std::atomic_bool m_hdRequested = false;
+    std::string m_hdError;
+    int m_cwmMissing = 0;
+    std::vector<CwmHeader> m_cwmHeaders;
     uint32 m_signature;
     int m_spritesCountCwm;
     int m_spritesCountCasual;

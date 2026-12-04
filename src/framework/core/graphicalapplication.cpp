@@ -137,6 +137,7 @@ void GraphicalApplication::run()
     m_framebuffer->resize(g_painter->getResolution());
     m_mapFramebuffer = g_framebuffers.createFrameBuffer();
     m_mapFramebuffer->resize(g_painter->getResolution());
+    m_mapFramebuffer->setSmooth(m_mapSmooth || m_mapMipmaps); // opcoes podem ter sido aplicadas antes
 
     ticks_t lastRender = stdext::micros();
 
@@ -266,6 +267,10 @@ void GraphicalApplication::run()
             g_painter->clear(Color::black);
             toDrawMapQueue->draw(DRAW_ALL);
             m_mapFramebuffer->release();
+            if (m_mapMipmaps)
+                m_mapFramebuffer->generateMipmaps();
+            else
+                m_mapFramebuffer->removeMipmaps();
         }
 
         {
@@ -496,9 +501,18 @@ void GraphicalApplication::scale(float value)
 
 void GraphicalApplication::setSmooth(bool value)
 {
+    m_mapSmooth = value;
     if (!m_mapFramebuffer) return;
 
-    m_mapFramebuffer->setSmooth(value);
+    m_mapFramebuffer->setSmooth(value || m_mapMipmaps);
+}
+
+void GraphicalApplication::setMapMipmaps(bool value)
+{
+    m_mapMipmaps = value;
+    if (!m_mapFramebuffer) return;
+
+    m_mapFramebuffer->setSmooth(value || m_mapSmooth);
 }
 
 void GraphicalApplication::doMapScreenshot(std::string fileName)

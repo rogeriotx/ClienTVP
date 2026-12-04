@@ -104,6 +104,10 @@ void Image::blit(const Point& dest, const ImagePtr& other)
         for (int x = 0; x < width; ++x) {
             if (otherPixels[p + 3] != 0) {
                 *(uint32_t*)&m_pixels[pos] = *(uint32_t*)&otherPixels[p];
+            } else if (m_pixels[pos + 3] == 0) {
+                // destino vazio: copia o RGB do pixel transparente (alpha segue 0). Sprites HD
+                // trazem a cor da borda espalhada ai, e o filtro linear nao escurece a borda.
+                *(uint32_t*)&m_pixels[pos] = *(uint32_t*)&otherPixels[p];
             }
             pos += 4;
             p += 4;

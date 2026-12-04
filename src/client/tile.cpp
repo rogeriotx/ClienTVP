@@ -116,7 +116,7 @@ void Tile::drawBottom(const Point& dest, LightView* lightView)
     }
 
     if (lightView && hasTranslucentLight()) {
-        lightView->addLight(dest + Point(16, 16), 215, 1, true);
+        lightView->addLight(dest + Point(16, 16) * g_sprites.getOffsetFactor(), 215, 1, true);
     }
 }
 
