@@ -13,6 +13,12 @@ local lblExpBonus
 -- (data/lib/custom/exp_bonus.lua + data/scripts/customs/exp_bonus_opcode.lua). JSON {action, data}.
 local EXPBONUS_OPCODE = 114
 
+-- submenu do ExpBonus (fonte de cada bonus): clique em ExpBonus abre/fecha
+local expBonusDetails
+local HEIGHT_COLLAPSED = 177      -- altura da janela (analyserexp.otui)
+local DETAILS_HEIGHT = 96         -- painel expBonusDetails (94) + margin-top (2)
+local DETAILS_SETTING = 'analyserexp_bonusDetails'
+
 local expSpeedEvent, expSessionEvent
 local EXPSESSION = 0
 local EXPGAINED = 0
@@ -47,6 +53,7 @@ function init()
   lblExpToLvl     = ExpPanel:getChildById('lblExpToLvl')
   lblTimeToLevel  = ExpPanel:getChildById('lblTimeToLevel')
   lblExpBonus     = ExpPanel:getChildById('lblExpBonus')
+  expBonusDetails = ExpPanel:getChildById('expBonusDetails')
   setExpBonus(nil)
 
   refresh()
@@ -85,6 +92,7 @@ end
 
 function refresh()
   windowExp:setup()
+  setExpBonusDetailsVisible(g_settings.getBoolean(DETAILS_SETTING, true))
   local player = g_game.getLocalPlayer()
   if not player then return end 
   if expSpeedEvent then expSpeedEvent:cancel() end
@@ -128,40 +136,82 @@ local function signedPercent(value)
   return value .. '%'
 end
 
+local function percentColor(value)
+  value = tonumber(value) or 0
+  if value > 0 then
+    return '#00DC50'
+  elseif value < 0 then
+    return '#E05050'
+  end
+  return '#AFAFAF'
+end
+
+-- fontes do bonus: id da linha no submenu -> campo enviado pelo servidor
+local BONUS_ROWS = {
+  { id = 'bonusStamina', field = 'stamina' },
+  { id = 'bonusPotion',  field = 'potion' },
+  { id = 'bonusClan',    field = 'clan' },
+  { id = 'bonusRing',    field = 'ring' },
+  { id = 'bonusRarity',  field = 'rarity' },
+}
+
+function toggleExpBonusDetails()
+  if not expBonusDetails then return end
+  setExpBonusDetailsVisible(not expBonusDetails:isVisible())
+end
+
+function setExpBonusDetailsVisible(visible)
+  if not expBonusDetails or not lblExpBonus then return end
+  g_settings.set(DETAILS_SETTING, visible)
+  expBonusDetails:setVisible(visible)
+  lblExpBonus:setText((visible and '- ' or '+ ') .. 'ExpBonus')
+
+  local height = HEIGHT_COLLAPSED + (visible and DETAILS_HEIGHT or 0)
+  if windowExp:isOn() then
+    -- janela minimizada: aplica a altura quando ela for maximizada
+    windowExp.maximizedHeight = height
+  else
+    windowExp:setHeight(height)
+  end
+end
+
 function setExpBonus(data)
   if not lblExpBonus then return end
   local value = lblExpBonus:getChildById('value')
+
   if not data then
     value:setText('-')
     value:setColor('#F0C850')
-    lblExpBonus:setTooltip(tr('Bonus de experiencia total no momento.'))
-    value:setTooltip(lblExpBonus:getTooltip())
+    lblExpBonus:setTooltip(tr('Bonus de experiencia total no momento. Clique para ver a fonte de cada bonus.'))
+    if expBonusDetails then
+      for _, row in ipairs(BONUS_ROWS) do
+        local rowValue = expBonusDetails:getChildById(row.id):getChildById('value')
+        rowValue:setText('-')
+        rowValue:setColor('#AFAFAF')
+      end
+      local stageValue = expBonusDetails:getChildById('bonusStage'):getChildById('value')
+      stageValue:setText('-')
+      stageValue:setColor('#AFAFAF')
+    end
     return
   end
 
   local total = tonumber(data.total) or 0
   value:setText(signedPercent(total))
-  if total > 0 then
-    value:setColor('#00DC50')
-  elseif total < 0 then
-    value:setColor('#E05050')
-  else
-    value:setColor('#AFAFAF')
-  end
+  value:setColor(percentColor(total))
+  lblExpBonus:setTooltip(tr('Bonus de experiencia total no momento (sem o stage). Clique para abrir/fechar a fonte de cada bonus.'))
 
-  local lines = {
-    'Bonus de experiencia total: ' .. signedPercent(total),
-    '',
-    'Stamina: ' .. signedPercent(data.stamina),
-    'Double Exp Potion: ' .. signedPercent(data.potion),
-    'Santuario do Clan: ' .. signedPercent(data.clan),
-    'Ring: ' .. signedPercent(data.ring),
-    'Rarity (itens): ' .. signedPercent(data.rarity),
-    '',
-    'Stage do seu level: x' .. tostring(data.stage or 1) .. ' (nao entra no total)',
-  }
-  lblExpBonus:setTooltip(table.concat(lines, '\n'))
-  value:setTooltip(lblExpBonus:getTooltip())
+  if expBonusDetails then
+    for _, row in ipairs(BONUS_ROWS) do
+      local rowValue = expBonusDetails:getChildById(row.id):getChildById('value')
+      rowValue:setText(signedPercent(data[row.field]))
+      rowValue:setColor(percentColor(data[row.field]))
+    end
+    -- stage do level: multiplicador base, nao entra no total
+    local stageValue = expBonusDetails:getChildById('bonusStage'):getChildById('value')
+    stageValue:setText('x' .. tostring(data.stage or 1))
+    stageValue:setColor('#F0C850')
+  end
 end
 
 function resetExpPanel(restart)
