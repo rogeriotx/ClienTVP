@@ -16,6 +16,38 @@ function playerItemDatabase:get(itemId, itemSubType)
 	return nil
 end
 
+-- Dados enviados pelo servidor (opcode 115): nome, sprite (clientId) e preco do pbOT.
+-- Tem prioridade sobre a tabela fixa abaixo, que e de outro servidor (sprites 10.x).
+serverItemDatabase = {
+	data = {}
+}
+
+local function serverKey(itemId, itemSubType)
+	return tostring(itemId) .. ":" .. tostring(itemSubType or -1)
+end
+
+function serverItemDatabase:get(itemId, itemSubType)
+	return self.data[serverKey(itemId, itemSubType)]
+end
+
+function serverItemDatabase:set(category, itemId, itemSubType, info)
+	local key = serverKey(itemId, itemSubType)
+	local data = self.data[key] or {}
+	data.name = info.name or data.name
+	data.clientId = info.clientId or data.clientId
+	data.clientSub = info.clientSub or data.clientSub
+	if category == "loot" then
+		data.priceSell = info.price
+	elseif category == "supply" then
+		data.priceBuy = info.price
+	end
+	self.data[key] = data
+end
+
+function serverItemDatabase:clean()
+	self.data = {}
+end
+
 function playerItemDatabase:clean()
 	self.data = {}
 end
@@ -2390,6 +2422,11 @@ itemDatabase = {
 }
 
 function itemDatabase:get(itemId, itemSubType)
+	local server = serverItemDatabase:get(itemId, itemSubType)
+	if server ~= nil then
+		return server
+	end
+
 	local data = self[itemId]
 
 	if itemSubType == nil or itemSubType == -1 then
@@ -2405,20 +2442,18 @@ end
 
 function itemDatabase:getPrice(category, itemId, itemSubType)
 	local price = 0
-	local data = playerItemDatabase:get(itemId, itemSubType)
-	data = data or self:get(itemId, itemSubType)
-	if data ~= nil then
-		if category == "loot" then
-			price = data.priceSell
-		elseif category == "supply" then
-			price = data.priceBuy
+	local field = category == "loot" and "priceSell" or "priceBuy"
+	-- prioridade: preco definido pelo jogador > preco do servidor > tabela fixa
+	for _, data in ipairs({playerItemDatabase:get(itemId, itemSubType) or false, serverItemDatabase:get(itemId, itemSubType) or false, self:get(itemId, itemSubType) or false}) do
+		if data and data[field] ~= nil then
+			return tonumber(data[field]) or 0
 		end
 	end
 	return price
 end
 
 function itemDatabase:getClientId(itemId, itemSubType)	
-	local clientId = 0
+	local clientId = itemId
 	local data = self:get(itemId, itemSubType)
 	if data ~= nil then
 		clientId = data.clientId

@@ -1,5 +1,6 @@
 function formatNumber(amount)
-	local formatted = amount
+	-- precos por unidade podem ser fracionados (carga de runa): mostra arredondado
+	local formatted = tostring(math.floor((tonumber(amount) or 0) + 0.5))
 
 	while true do
 		formatted, k = string.gsub(formatted, "^(-?%d+)(%d%d%d)", "%1,%2")
