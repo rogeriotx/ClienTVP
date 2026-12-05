@@ -5,8 +5,13 @@ local lblExpH
 local lblExpGained
 local lblExpToLvl
 local lblTimeToLevel
+local lblExpBonus
 
 -- local opcode = 22
+
+-- ExpBonus: % total de bonus de experiencia, enviado pelo servidor
+-- (data/lib/custom/exp_bonus.lua + data/scripts/customs/exp_bonus_opcode.lua). JSON {action, data}.
+local EXPBONUS_OPCODE = 114
 
 local expSpeedEvent, expSessionEvent
 local EXPSESSION = 0
@@ -25,6 +30,7 @@ function init()
   })
   
   -- ProtocolGame.registerExtendedOpcode(opcode, getAnalyser)
+  ProtocolGame.registerExtendedOpcode(EXPBONUS_OPCODE, onExpBonusOpcode)
   
   windowExp = g_ui.loadUI('analyserexp', modules.game_interface.getRightPanel()) 
   windowExp:disableResize()
@@ -40,6 +46,8 @@ function init()
   lblExpGained    = ExpPanel:getChildById('lblExpGained')
   lblExpToLvl     = ExpPanel:getChildById('lblExpToLvl')
   lblTimeToLevel  = ExpPanel:getChildById('lblTimeToLevel')
+  lblExpBonus     = ExpPanel:getChildById('lblExpBonus')
+  setExpBonus(nil)
 
   refresh()
   g_keyboard.bindKeyPress('Ctrl+X', toggle)
@@ -59,6 +67,7 @@ function terminate()
   })
   
   -- ProtocolGame.unregisterExtendedOpcode(opcode)
+  ProtocolGame.unregisterExtendedOpcode(EXPBONUS_OPCODE, onExpBonusOpcode)
   
   offline()
   windowExp:destroy()
@@ -86,10 +95,73 @@ function refresh()
 
   resetExpPanel()
   onExperienceChange(player, player:getExperience())
+  requestExpBonus()
 end
 
 function offline()
   resetExpPanel()
+  setExpBonus(nil)
+end
+
+-- ExpBonus ------------------------------------------------------------------
+
+function requestExpBonus()
+  local protocolGame = g_game.getProtocolGame()
+  if protocolGame then
+    protocolGame:sendExtendedOpcode(EXPBONUS_OPCODE, json.encode({ action = "request" }))
+  end
+end
+
+function onExpBonusOpcode(protocol, code, buffer)
+  local ok, payload = pcall(function() return json.decode(buffer) end)
+  if not ok or type(payload) ~= 'table' or payload.action ~= 'bonus' or type(payload.data) ~= 'table' then
+    return
+  end
+  setExpBonus(payload.data)
+end
+
+local function signedPercent(value)
+  value = tonumber(value) or 0
+  if value > 0 then
+    return '+' .. value .. '%'
+  end
+  return value .. '%'
+end
+
+function setExpBonus(data)
+  if not lblExpBonus then return end
+  local value = lblExpBonus:getChildById('value')
+  if not data then
+    value:setText('-')
+    value:setColor('#F0C850')
+    lblExpBonus:setTooltip(tr('Bonus de experiencia total no momento.'))
+    value:setTooltip(lblExpBonus:getTooltip())
+    return
+  end
+
+  local total = tonumber(data.total) or 0
+  value:setText(signedPercent(total))
+  if total > 0 then
+    value:setColor('#00DC50')
+  elseif total < 0 then
+    value:setColor('#E05050')
+  else
+    value:setColor('#AFAFAF')
+  end
+
+  local lines = {
+    'Bonus de experiencia total: ' .. signedPercent(total),
+    '',
+    'Stamina: ' .. signedPercent(data.stamina),
+    'Double Exp Potion: ' .. signedPercent(data.potion),
+    'Santuario do Clan: ' .. signedPercent(data.clan),
+    'Ring: ' .. signedPercent(data.ring),
+    'Rarity (itens): ' .. signedPercent(data.rarity),
+    '',
+    'Stage do seu level: x' .. tostring(data.stage or 1) .. ' (nao entra no total)',
+  }
+  lblExpBonus:setTooltip(table.concat(lines, '\n'))
+  value:setTooltip(lblExpBonus:getTooltip())
 end
 
 function resetExpPanel(restart)

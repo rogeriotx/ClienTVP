@@ -70,9 +70,17 @@ ExpPanel < UIWidget
     TandValue
       color: #C67D7F
 
+  TextAndV
+    id: lblExpBonus
+    text: ExpBonus
+    color: #AFAFAF
+
+    TandValue
+      color: #F0C850
+
 MiniWindow
   id: analyserExp
-  height: 156
+  height: 177
   text: Exp Analyzer
   color: #8F8F8F
   &save: true
