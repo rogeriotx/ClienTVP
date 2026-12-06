@@ -23,8 +23,9 @@ CORPSES = [  # (nome, cadeia de server ids 10.98 na ordem do decay)
     ('wyrm', [8941, 8942, 8943, 8944]),
 ]
 # dat 8.00 raw
-RAW = {'Container': 4, 'ForceUse': 6, 'NotMoveable': 14, 'LyingCorpse': 27}
-OTB_MOVEABLE, GROUP_CONTAINER = 0x40, 2
+RAW = {'Container': 4, 'ForceUse': 6, 'MultiUse': 7, 'NotMoveable': 14, 'Pickupable': 17, 'LyingCorpse': 27}
+ATTR_KEYS = ('Container', 'ForceUse', 'NotMoveable', 'LyingCorpse')  # flags copiadas; port_timeguardian1261 inclui MultiUse/Pickupable
+OTB_USEABLE, OTB_PICKUPABLE, OTB_MOVEABLE, GROUP_CONTAINER = 0x10, 0x20, 0x40, 2
 
 
 def xml_items(path):
@@ -72,12 +73,15 @@ def main(apply):
     dat_entries = bytearray(); otb_nodes = bytearray(); xml_out = []
     for name, src in order:
         sid = newid[src]; cid = sid - OFFSET; it = items98[s2c98[src]]; f = it['flags']
-        attr = bytes(RAW[k] for k in ('Container', 'ForceUse', 'NotMoveable', 'LyingCorpse') if f.get(k)) + b'\xff'
+        attr = bytes(sorted(RAW[k] for k in ATTR_KEYS if f.get(k))) + b'\xff'
         group = bytes([it['w'], it['h']]) + (bytes([it['exact']]) if it['w'] > 1 or it['h'] > 1 else b'')
         group += bytes([it['layers'], it['px'], it['py'], it['pz'], it['frames']]) + it['anim']
         sprites = [add_sprite(s) for s in it['sprites']]
         dat_entries += attr + group + struct.pack('<%dI' % len(sprites), *sprites)
-        otb_nodes += otb_node(sid, cid, 0 if f.get('NotMoveable') else OTB_MOVEABLE, GROUP_CONTAINER if f.get('Container') else 0)
+        oflags = 0 if f.get('NotMoveable') else OTB_MOVEABLE
+        if 'MultiUse' in ATTR_KEYS and f.get('MultiUse'): oflags |= OTB_USEABLE
+        if 'Pickupable' in ATTR_KEYS and f.get('Pickupable'): oflags |= OTB_PICKUPABLE
+        otb_nodes += otb_node(sid, cid, oflags, GROUP_CONTAINER if f.get('Container') else 0)
         head, attrs = x98[src]
         lines = ['\t<item id="%d"%s>' % (sid, head)]
         for k, v in attrs:
@@ -103,7 +107,7 @@ def main(apply):
 
     xs = open(XML, 'rb').read().decode('latin-1'); nl = '\r\n' if '\r\n' in xs else '\n'
     assert 'id="%d"' % first not in xs
-    xs = xs.replace('</items>', nl.join(xml_out).replace('\n', nl) + nl + '</items>')
+    xs = xs.replace('</items>', nl.join(x.replace('\n', nl) for x in xml_out) + nl + '</items>')
 
     print('corpses', len(order), '(%d-%d) | sprites novos %d' % (first, first + len(order) - 1, k))
     print('ids:', {n: newid[c[0]] for n, c in CORPSES})
