@@ -1,817 +1,502 @@
+-- Exaltation Forge: janela do TibinOT (classes/Forge.lua + styles/*) ligada ao servidor
+-- pelo extended opcode 93 em JSON. O TibinOT usava pacotes nativos de forja (12.x) que o
+-- TVP nao tem; este arquivo faz essa ponte.
+--
+-- cliente -> servidor: open | fusion | transfer | convert | history
+-- servidor -> cliente: config | open | resources | result | history | error
+--                      carriers | carrier_add | carrier_remove (icone nos monstros com dust)
+
 local FORGE_OPCODE = 93
 
-local window      = nil
-local forgeButton = nil
-local activeTab   = "fusion"
-local wFusionSlot1Item       = nil
-local wFusionSlot1CountLabel = nil
-local wFusionSlot1TierBadge  = nil
+forgeButton = nil
+forgeWindow = nil
+mainPanel = nil
+fusionMenu = nil
+transferMenu = nil
+conversionMenu = nil
+historyMenu = nil
+resultWindow = nil
 
-local playerMoney   = 0
-local playerDust    = 0
-local playerDustMax = 100
-local playerSlivers = 0
-local playerCores   = 0
+selectedItemFusionRadio = nil
+selectedConvergenceFusionRadio = nil
+selectedItemFusionConvectionRadio = nil
 
-local slot1Data = nil
-local slot2Data = nil
+-- tipos de recurso (so existem neste modulo)
+ResourceBank = 0
+ResourceInventary = 1
+ResourceForgeDust = 2
+ResourceForgeSlivers = 3
+ResourceForgeExaltedCore = 4
 
-local forgeHistory      = {}
-local historyPage       = 1
-local historyTotalPages = 1
-local HISTORY_PAGE_SIZE = 10
+-- client ids dos itens da forja, enviados pelo servidor no 'config'
+ForgeIds = { dust = 0, sliver = 0, core = 0, gold = 0 }
 
-local improveChance       = false
-local reduceLoss          = false
-local convergenceFusion   = false
-local convergenceTransfer = false
+local resources = {}
+local itemInfo = {}       -- [clientId] = { cls = classificacao, cat = categoria de slot }
+local fusionChances = {}  -- [tier] = chance %
+local transferCosts = {}  -- [classe][tier destino] = { gold, cores }
+
+-- ---------------------------------------------------------------- helpers usados por classes/Forge.lua
+function forgeResource(resourceType)
+  return resources[resourceType] or 0
+end
+
+function forgeDustText()
+  return forgeResource(ResourceForgeDust) .. '/' .. (ForgeSystem.maxPlayerDust or 100)
+end
+
+function forgeClassification(clientId)
+  local info = itemInfo[clientId]
+  return info and info.cls or 0
+end
+
+function getItemCategoryBySlot(clientId)
+  local info = itemInfo[clientId]
+  return info and info.cat or -1
+end
+
+function forgeFusionChance(tier)
+  return fusionChances[tier] or 0
+end
+
+function forgeTransferCost(classification, tier)
+  local costs = transferCosts[classification] and transferCosts[classification][tier]
+  if not costs then
+    return 0, 0
+  end
+  return costs.gold or 0, costs.cores or 0
+end
+
+-- setColoredText deste client recebe a lista {texto, cor, texto, cor}
+function buildColoredText(list)
+  return list
+end
+
+function setStringColor(t, text, color)
+  table.insert(t, text)
+  table.insert(t, color)
+end
+
+function formatMoney(value, separator)
+  value = math.floor(tonumber(value) or 0)
+  separator = separator or ","
+  local s = tostring(math.abs(value))
+  local out = s:reverse():gsub("(%d%d%d)", "%1" .. separator):reverse()
+  if out:sub(1, 1) == separator then
+    out = out:sub(2)
+  end
+  return (value < 0 and "-" or "") .. out
+end
+
+-- ---------------------------------------------------------------- envio
+local function sendAction(action, data)
+  local protocol = g_game.getProtocolGame()
+  if not protocol then
+    return
+  end
+  protocol:sendExtendedOpcode(FORGE_OPCODE, json.encode({ action = action, data = data or {} }))
+end
+
+function sendForgeFusion(convergence, itemId, tier, otherItemId, improveChance, reduceLoss)
+  sendAction("fusion", {
+    convergence = convergence and true or false,
+    itemId = itemId,
+    tier = tier,
+    otherItemId = otherItemId or 0,
+    improveChance = improveChance and true or false,
+    reduceLoss = reduceLoss and true or false,
+  })
+end
+
+function sendForgeTransfer(convergence, itemId, tier, otherItemId)
+  sendAction("transfer", {
+    convergence = convergence and true or false,
+    itemId = itemId,
+    tier = tier,
+    otherItemId = otherItemId or 0,
+  })
+end
+
+-- 2 = dust -> slivers, 3 = slivers -> exalted core, 4 = aumentar limite de dust
+function sendForgeConverter(conversionType)
+  sendAction("convert", { type = conversionType })
+end
+
+function requestForgeHistory()
+  sendAction("history", { page = 1 })
+end
+
+
+-- ---------------------------------------------------------------- criaturas influenciadas e diabolicas
+-- Servidor: data/scripts/customs/Exalted Forge/forge_creatures.lua
+-- Influenciadas: 1 a 5 estrelas sobre o nome. Diabolicas: 5 estrelas e icone de dust com "!" no lugar do emblema.
+local STAR_PATH = '/modules/game_forge/img/stars/star_%d'
+local FIEND_EMBLEM = 10 -- valor que o gamelib nao conhece, para ele nao trocar a imagem
+local FIEND_ICON = '/modules/game_forge/img/stars/fiend'
+local INFLUENCED_STAR = 200
+local dustCarriers = {} -- [id] = { stars = n } ou { fiend = true }
+
+local function clearMark(creature)
+  creature:setStar(0)
+  creature:setEmblem(0)
+end
+
+local function applyMark(creature, entry)
+  clearMark(creature)
+  local stars = entry.fiend and 5 or entry.stars
+  if entry.fiend then
+    creature:setEmblem(FIEND_EMBLEM)
+    creature:setEmblemTexture(FIEND_ICON)
+  end
+  if stars and stars > 0 then
+    creature:setStar(INFLUENCED_STAR) -- valor que o gamelib nao conhece (1-3 trocam imagem e shader)
+    creature:setStarTexture(string.format(STAR_PATH, math.min(5, stars)))
+  end
+end
+
+local function addDustCarriers(entries)
+  for _, entry in ipairs(entries or {}) do
+    dustCarriers[entry.id] = entry
+    local creature = g_map.getCreatureById(entry.id)
+    if creature then
+      applyMark(creature, entry)
+    end
+  end
+end
+
+local function removeDustCarriers(ids)
+  for _, id in ipairs(ids or {}) do
+    dustCarriers[id] = nil
+    local creature = g_map.getCreatureById(id)
+    if creature then
+      clearMark(creature)
+    end
+  end
+end
+
+local function onCreatureAppear(creature)
+  local entry = dustCarriers[creature:getId()]
+  if entry then
+    applyMark(creature, entry)
+  end
+end
+
+-- ---------------------------------------------------------------- janela
+local function updateResourceLabels()
+  if not forgeWindow then
+    return
+  end
+  forgeWindow.sliversPanel.slivers:setText(forgeResource(ResourceForgeSlivers))
+  forgeWindow.exaltedcorePanel.exaltedcore:setText(forgeResource(ResourceForgeExaltedCore))
+  forgeWindow.dustPanel.dust:setText(forgeDustText())
+  forgeWindow.moneyPanel.gold:setText(formatMoney(forgeResource(ResourceBank) + forgeResource(ResourceInventary), ","))
+end
+
+local function setButtonOn(state)
+  if forgeButton and forgeButton.setOn then
+    forgeButton:setOn(state)
+  end
+end
 
 function init()
-  connect(g_game, { onGameStart = onCreate, onGameEnd = onDestroy })
+  ForgeSystem.tierLossBase = 10 -- substituido pelo 'config' do servidor
+  g_ui.importStyle('styles/base')
+
+  forgeWindow = g_ui.displayUI('forge')
+  mainPanel = forgeWindow:getChildById('contentPanel')
+
+  fusionMenu = g_ui.loadUI('styles/fusion', mainPanel)
+  fusionMenu:hide()
+
+  transferMenu = g_ui.loadUI('styles/transfer', mainPanel)
+  transferMenu:hide()
+
+  conversionMenu = g_ui.loadUI('styles/conversion', mainPanel)
+  conversionMenu:hide()
+
+  historyMenu = g_ui.loadUI('styles/history', mainPanel)
+  historyMenu:hide()
+
+  resultWindow = g_ui.displayUI('styles/result')
+  resultWindow:hide()
+
+  -- recurso que o servidor nao tem: convergence transfer
+  transferMenu.itemTransferPanel.mindPanel.convergenceCheckBox:hide()
+
+  loadMenu('fusionMenu')
+  forgeWindow:hide()
+
   ProtocolGame.registerExtendedOpcode(FORGE_OPCODE, onExtendedOpcode)
-  if g_game.isOnline() then onCreate() end
+  connect(g_game, { onGameStart = onGameStart, onGameEnd = offlineForge })
+  connect(Creature, { onAppear = onCreatureAppear })
+  if g_game.isOnline() then
+    onGameStart()
+  end
 end
 
 function terminate()
-  disconnect(g_game, { onGameStart = onCreate, onGameEnd = onDestroy })
+  ForgeSystem.cancelResultEvents()
   ProtocolGame.unregisterExtendedOpcode(FORGE_OPCODE, onExtendedOpcode)
-  onDestroy()
+  disconnect(g_game, { onGameStart = onGameStart, onGameEnd = offlineForge })
+  disconnect(Creature, { onAppear = onCreatureAppear })
+
+  if selectedItemFusionRadio then selectedItemFusionRadio:destroy() end
+  if selectedConvergenceFusionRadio then selectedConvergenceFusionRadio:destroy() end
+  if selectedItemFusionConvectionRadio then selectedItemFusionConvectionRadio:destroy() end
+  selectedItemFusionRadio, selectedConvergenceFusionRadio, selectedItemFusionConvectionRadio = nil, nil, nil
+
+  if forgeWindow then
+    forgeWindow:destroy()
+    forgeWindow = nil
+  end
+  if resultWindow then
+    resultWindow:destroy()
+    resultWindow = nil
+  end
+  forgeButton = nil
 end
 
-function onCreate()
-  if not window then
-    window = g_ui.displayUI("forge")
-    window:hide()
-    wFusionSlot1Item       = window:recursiveGetChildById("fusionSlot1Item")
-    wFusionSlot1CountLabel = window:recursiveGetChildById("fusionSlot1CountLabel")
-    wFusionSlot1TierBadge  = window:recursiveGetChildById("slot1TierBadge")
-  end
+function onGameStart()
   if not forgeButton then
     local side = modules.game_sidemenu
     forgeButton = side and side.getForgeButton and side.getForgeButton()
       or modules.client_topmenu.addLeftGameToggleButton('forgeButton', tr('Exaltation Forge'), '/images/topbuttons/shop', toggle)
   end
+  dustCarriers = {}
+  sendAction("carriers", {})
 end
 
-function onDestroy()
-  if forgeButton then forgeButton:setOn(false) ; forgeButton = nil end -- botao pertence ao sidemenu
-  if window then window:destroy() ; window = nil end
-  slot1Data = nil ; slot2Data = nil
-  forgeHistory = {} ; historyPage = 1
-end
-
-local function sendAction(action, data)
-  local proto = g_game.getProtocolGame()
-  if not proto then return end
-  proto:sendExtendedOpcode(FORGE_OPCODE, json.encode({ action = action, data = data or {} }))
-end
-
-local lastRefreshTime = 0
-local isRefreshing = false
-local function requestRefresh()
-  if isRefreshing then return end
-  local now = g_clock.millis()
-  if now - lastRefreshTime > 800 then
-    lastRefreshTime = now
+function toggle()
+  if forgeWindow:isVisible() then
+    hideForge()
+  else
     sendAction("open", {})
   end
 end
 
-function onExtendedOpcode(protocol, code, buffer)
-  local ok, decoded = pcall(json.decode, buffer)
-  if not ok then g_logger.error("[Forge] JSON error: " .. tostring(decoded)) return end
-  local action = decoded.action
-  local data   = decoded.data
-  if     action == "open"            then onOpen(data)
-  elseif action == "slot_update"     then onSlotUpdate(data)
-  elseif action == "fusion_result"   then onFusionResult(data)
-  elseif action == "transfer_result" then onTransferResult(data)
-  elseif action == "convert_result"  then onConvertResult(data)
-  elseif action == "history"         then onHistory(data)
-  elseif action == "error"           then showError(data.message or "Unknown error")
-  end
-end
-
-function onOpen(data)
-  if not window then window = g_ui.displayUI("forge") ; window:hide() end
-  playerMoney   = data.money   or 0
-  playerDust    = data.dust    or 0
-  playerDustMax = data.dustMax or 100
-  playerSlivers = data.slivers or 0
-  playerCores   = data.cores   or 0
-  updateResourcesUI()
-  if data.fusionItems       then populateItemList("fusionItemList",       data.fusionItems,       "selectFusionItem")      end
-
-  -- Lista de convergence: filtra considerando que 1 unidade sera o resultado
-  if data.convergenceItems then
-    local filtered = {}
-    for _, item in ipairs(data.convergenceItems) do
-      if slot1Data and item.id == slot1Data.id and math.floor(item.tier or 0) == math.floor(slot1Data.tier or 0) then
-        -- Este e o mesmo tipo do item selecionado como resultado
-        -- Precisa de count >= 3 para ter 2 sobrando para consumir (1 resultado + 2 consumidos)
-        if (item.count or 0) >= 3 then
-          local copy = {}
-          for k, v in pairs(item) do copy[k] = v end
-          copy.count = item.count - 1  -- mostra quantos estao disponiveis para consumo
-          table.insert(filtered, copy)
-        end
-      else
-        -- Item diferente do selecionado: precisa de count >= 2
-        if (item.count or 0) >= 2 then
-          table.insert(filtered, item)
-        end
-      end
-    end
-    populateItemList("convergenceItemList", filtered, "selectConvergenceItem")
-  end
-
-  if data.transferDonors    then populateItemList("transferDonorList",    data.transferDonors,    "selectTransferDonor")   end
-  if data.transferReceivers then populateItemList("transferReceiverList", data.transferReceivers, "selectTransferReceiver") end
-  isRefreshing = true
-  if slot1Data then
-    if activeTab == "fusion" then
-      -- No refresh, nao chama selectFusionItem pois resetaria slot2Data
-      -- Apenas reaplica o visual sem resetar o estado
-      local displayId = slot1Data.clientId or slot1Data.id
-      local sel = window:recursiveGetChildById("fusionSelectedItem")
-      if sel then sel:setItemId(displayId) end
-      local btn1 = window:recursiveGetChildById("fusionBtnItem1")
-      local btn2 = window:recursiveGetChildById("fusionBtnItem2")
-      if btn1 then btn1:setItemId(displayId) end
-      if btn2 then btn2:setItemId(displayId) end
-      local selBadge = window:recursiveGetChildById("fusionSelectedBadge")
-      setTierBadge(selBadge, (slot1Data.tier or 0) + 1)
-      -- Atualiza slot do fusionBottom
-      local s = wFusionSlot1Item or (window:recursiveGetChildById("fusionSlot1Item"))
-      if s then s:setItemId(displayId) end
-      local b = wFusionSlot1TierBadge or (window:recursiveGetChildById("slot1TierBadge"))
-      setTierBadge(b, slot1Data.tier)
-      local cnt = slot1Data.count or 0
-      local cl = wFusionSlot1CountLabel or (window:recursiveGetChildById("fusionSlot1CountLabel"))
-      if cl then cl:setText(cnt .. " / 1") ; cl:setColor(cnt >= 2 and "#c0c0c0" or "#d33c3c") end
-    elseif activeTab == "transfer" then
-      selectTransferDonor(slot1Data)
-    end
-  end
-  if slot2Data and activeTab == "transfer" then selectTransferReceiver(slot2Data) end
-  isRefreshing = false
-end
-
-function populateItemList(listId, items, callbackName)
-  if not window then return end
-  local list = window:recursiveGetChildById(listId)
-  if not list then return end
-  list:destroyChildren()
-  for _, item in ipairs(items) do
-    local entry = g_ui.createWidget("ForgeItemEntry", list)
-    local w = entry:getChildById("entryItem")
-    if w then w:setItemId(item.clientId or item.id) end
-    setTierBadge(entry:getChildById("entryTierBadge"), item.tier)
-    local countLbl = entry:getChildById("entryCount")
-    if countLbl then
-      if item.count and item.count > 1 then countLbl:setText(tostring(item.count)) ; countLbl:show()
-      else countLbl:hide() end
-    end
-    entry.onMousePress = function(widget, mousePos, mouseButton)
-      if mouseButton == MouseLeftButton then
-        -- remove highlight de todos os itens da lista
-        local parentList = widget:getParent()
-        if parentList then
-          for i = 1, parentList:getChildCount() do
-            local child = parentList:getChildByIndex(i)
-            if child then
-              child:setBorderWidth(1)
-              child:setBorderColor("#555555")
-            end
-          end
-        end
-        -- aplica highlight neste
-        widget:setBorderWidth(2)
-        widget:setBorderColor("#ffffff")
-        modules.game_forge[callbackName](item)
-      end
-    end
-  end
-end
-
-function setTierBadge(badge, tier)
-  if not badge then return end
-  if tier and tier >= 1 and tier <= 10 then
-    badge:setImageSource("/images/ui/tier/t" .. tier)
-    badge:show()
-  else
-    badge:hide()
-  end
-end
-
--- ============================================================
--- FUSION
--- ============================================================
-function selectFusionItem(item)
-  -- Reseta slot2Data apenas se o item selecionado mudou
-  if not slot1Data or slot1Data.id ~= item.id or slot1Data.tier ~= item.tier then
-    slot2Data = nil
-  end
-  slot1Data = item
-  requestRefresh()
-  local displayId = item.clientId or item.id
-  local tier = math.floor(item.tier or 0)
-  local cls  = math.floor(item.classification or 0)
-
-  local sel = window:recursiveGetChildById("fusionSelectedItem")
-  if sel then sel:setItemId(displayId) end
-  local btn1 = window:recursiveGetChildById("fusionBtnItem1")
-  local btn2 = window:recursiveGetChildById("fusionBtnItem2")
-  if btn1 then btn1:setItemId(displayId) end
-  if btn2 then btn2:setItemId(displayId) ; btn2:setImageColor({r=0,g=0,b=0,a=200}) end
-  local selBadge = window:recursiveGetChildById("fusionSelectedBadge")
-  setTierBadge(selBadge, tier + 1)
-
-  local costs   = {1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000}
-  local chances = {80,70,65,60,50,40,35,25,15,7,5}
-  local goldCost = costs[tier + 1] or 0
-  local chance   = chances[tier + 1] or 50
-
-  local costLbl = window:recursiveGetChildById("costLabel")
-  if costLbl then
-    costLbl:setText(formatNumber(goldCost))
-    costLbl:setColor(playerMoney >= goldCost and "#c0c0c0" or "#d33c3c")
-  end
-  local dustLbl = window:recursiveGetChildById("dustCostLabel")
-  if dustLbl then
-    local dustNeeded = convergenceFusion and 130 or 100
-    dustLbl:setText(tostring(dustNeeded))
-    dustLbl:setColor(playerDust >= dustNeeded and "#c0c0c0" or "#d33c3c")
-  end
-  local rateLbl = window:recursiveGetChildById("successRateLabel")
-  if rateLbl then
-    local rate = convergenceFusion and "100%" or (chance .. "%")
-    rateLbl:setText(rate)
-    rateLbl:setColor((convergenceFusion or chance >= 50) and "#44ad25" or "#d33c3c")
-  end
-
-  local fusionBottom = window:recursiveGetChildById("fusionBottom")
-  if fusionBottom then
-    local s = wFusionSlot1Item or fusionBottom:recursiveGetChildById("fusionSlot1Item")
-    if s then s:setItemId(displayId) end
-    local b = wFusionSlot1TierBadge or fusionBottom:recursiveGetChildById("slot1TierBadge")
-    setTierBadge(b, tier)
-    local cnt = item.count or 0
-    local cl = wFusionSlot1CountLabel or fusionBottom:recursiveGetChildById("fusionSlot1CountLabel")
-    if cl then cl:setText(cnt .. " / 1") ; cl:setColor(cnt >= 2 and "#c0c0c0" or "#d33c3c") end
-  end
-
-  -- Atualiza titulo do painel de requisitos
-  local bottomTitle = window:recursiveGetChildById("fusionBottomTitle")
-  if bottomTitle then
-    bottomTitle:setText(convergenceFusion and "Further Items Needed For Convergence Fusion" or "Further Items Needed For Fusion")
-  end
-
-  local desc = window:recursiveGetChildById("descriptionLabel")
-  if desc then
-    if convergenceFusion then
-      desc:setText("The goal of a Convergence fusion is to increase the tier of an item.\nA Convergence fusion has a 100% success rate.\nThere are no bonus effects from a Convergence fusion.\nOnly items with classification 4 can be fused using Convergence.")
-    else
-      desc:setText("Tier " .. tier .. " -> " .. (tier+1) .. ". Cost: " .. formatNumber(goldCost) .. " gp + 100 dust. Success rate: " .. chance .. "%. Requires 2x " .. (item.name or "item") .. " Tier " .. tier .. ".")
-    end
-  end
-
-  -- Mostra/esconde botao convergence apenas para classe 4
-  local btnConv = window:recursiveGetChildById("btnConvergenceFusion")
-  if btnConv then btnConv:setVisible(cls == 4) end
-
-  updateForgeButton()
-end
-
--- ============================================================
--- TRANSFER
--- ============================================================
-local TRANSFER_COSTS_CLIENT = {
-  [2] = { [1]={gold=5000000,cores=1}, [2]={gold=10000000,cores=2} },
-  [3] = { [1]={gold=10000000,cores=1}, [2]={gold=20000000,cores=2}, [3]={gold=40000000,cores=5} },
-  [4] = {
-    [1]={gold=20000000,cores=1},   [2]={gold=40000000,cores=2},
-    [3]={gold=65000000,cores=5},   [4]={gold=100000000,cores=10},
-    [5]={gold=250000000,cores=15}, [6]={gold=750000000,cores=20},
-    [7]={gold=2500000000,cores=25},[8]={gold=8000000000,cores=30},
-    [9]={gold=15000000000,cores=35},
-  },
-}
-
-local function getTransferCost(donorClass, targetTier)
-  local cls = math.floor(donorClass or 0)
-  local t   = math.floor(targetTier or 0)
-  if TRANSFER_COSTS_CLIENT[cls] then return TRANSFER_COSTS_CLIENT[cls][t] end
-  return nil
-end
-
-function selectTransferDonor(item)
-  slot1Data = item
-  requestRefresh()
-  local displayId  = item.clientId or item.id
-  local donorTier  = math.floor(item.tier or 0)
-  local donorClass = math.floor(item.classification or 0)
-  local targetTier = donorTier - 1
-
-  local slot1w = window:recursiveGetChildById("slot1")
-  if slot1w then slot1w:setItemId(displayId) end
-  local btn1 = window:recursiveGetChildById("transferBtnItem1")
-  if btn1 then btn1:setItemId(displayId) end
-  local countLbl = window:recursiveGetChildById("slot1CountLabel")
-  if countLbl then countLbl:setText("1 / 1") ; countLbl:setColor("#c0c0c0") end
-
-  local goldCost, coresCost = 0, 0
-  local costEntry = getTransferCost(donorClass, targetTier)
-  if costEntry then goldCost = costEntry.gold ; coresCost = costEntry.cores end
-
-  local costLbl = window:recursiveGetChildById("transferCostLabel")
-  if costLbl then
-    costLbl:setText(formatNumber(goldCost))
-    costLbl:setColor(playerMoney >= goldCost and "#c0c0c0" or "#d33c3c")
-  end
-  local coresLbl = window:recursiveGetChildById("transferCoresLabel")
-  if coresLbl then
-    coresLbl:setText(tostring(coresCost))
-    coresLbl:setColor(playerCores >= coresCost and "#c0c0c0" or "#d33c3c")
-  end
-  local dustLbl = window:recursiveGetChildById("transferDustLabel")
-  if dustLbl then
-    local dustNeeded = convergenceTransfer and 160 or 100
-    dustLbl:setText(tostring(dustNeeded))
-    dustLbl:setColor(playerDust >= dustNeeded and "#c0c0c0" or "#d33c3c")
-  end
-
-  -- Mostra/esconde botao convergence apenas para classe 4
-  local btnConv = window:recursiveGetChildById("btnConvergenceTransfer")
-  if btnConv then btnConv:setVisible(donorClass == 4) end
-
-  updateForgeButton()
-end
-
-function selectTransferReceiver(item)
-  slot2Data = item
-  requestRefresh()
-  local displayId = item.clientId or item.id
-  local btn2 = window:recursiveGetChildById("transferBtnItem2")
-  if btn2 then btn2:setItemId(displayId) end
-  updateForgeButton()
-end
-
--- ============================================================
--- CONVERGENCE TOGGLES
--- ============================================================
-function toggleConvergenceFusion()
-  if not window then return end
-  if slot1Data and math.floor(slot1Data.classification or 0) ~= 4 then
-    displayInfoBox("Exaltation Forge", "Convergence Fusion is only available for Class 4 items.")
-    convergenceFusion = false
-    local btn = window:recursiveGetChildById("btnConvergenceFusion")
-    local chk = window:recursiveGetChildById("convergenceCheck")
-    if btn then btn:setOn(false) end
-    if chk then chk:setVisible(false) end
-    return
-  end
-  convergenceFusion = not convergenceFusion
-  if convergenceFusion then
-    improveChance = false ; reduceLoss = false
-    local bi = window:recursiveGetChildById("btnImproveChance")
-    local br = window:recursiveGetChildById("btnReduceLoss")
-    if bi then bi:setOn(false) end
-    if br then br:setOn(false) end
-  end
-  local btn = window:recursiveGetChildById("btnConvergenceFusion")
-  local chk = window:recursiveGetChildById("convergenceCheck")
-  if btn then btn:setOn(convergenceFusion) end
-  if chk then chk:setVisible(convergenceFusion) end
-
-  local selSlot  = window:recursiveGetChildById("fusionSelectedSlot")
-  local convList = window:recursiveGetChildById("convergenceItemList")
-  local convSbar = window:recursiveGetChildById("convergenceListScrollbar")
-  if selSlot  then selSlot:setVisible(not convergenceFusion) end
-  if convList then convList:setVisible(convergenceFusion) end
-  if convSbar then convSbar:setVisible(convergenceFusion) end
-  if slot1Data then selectFusionItem(slot1Data) end
-end
-
-function selectConvergenceItem(item)
-  slot2Data = item
-  updateForgeButton()
-end
-
-function toggleConvergenceTransfer()
-  if not window then return end
-  if slot1Data and math.floor(slot1Data.classification or 0) ~= 4 then
-    displayInfoBox("Exaltation Forge", "Convergence Transfer is only available for Class 4 items.")
-    convergenceTransfer = false
-    local btn = window:recursiveGetChildById("btnConvergenceTransfer")
-    local chk = window:recursiveGetChildById("convergenceTransferCheck")
-    if btn then btn:setOn(false) end
-    if chk then chk:setVisible(false) end
-    return
-  end
-  convergenceTransfer = not convergenceTransfer
-  local btn = window:recursiveGetChildById("btnConvergenceTransfer")
-  local chk = window:recursiveGetChildById("convergenceTransferCheck")
-  if btn then btn:setOn(convergenceTransfer) end
-  if chk then chk:setVisible(convergenceTransfer) end
-  if slot1Data then selectTransferDonor(slot1Data) end
-end
-
--- ============================================================
--- IMPROVE / REDUCE TOGGLES
--- ============================================================
-function toggleImproveChance()
-  if not window then return end
-  if playerCores < 1 then
-    displayInfoBox("Exaltation Forge", "You need at least 1 Exalted Core.")
-    return
-  end
-  if convergenceFusion then
-    displayInfoBox("Exaltation Forge", "Cannot use Exalted Cores with Convergence Fusion.")
-    return
-  end
-  improveChance = not improveChance
-  local btn = window:recursiveGetChildById("btnImproveChance")
-  local lbl = window:recursiveGetChildById("successRateLabel")
-  if btn then btn:setOn(improveChance) end
-  if lbl then
-    lbl:setText(improveChance and "65%" or "50%")
-    lbl:setColor(improveChance and "#44ad25" or "#d33c3c")
-  end
-end
-
-function toggleReduceLoss()
-  if not window then return end
-  if playerCores < 1 then
-    displayInfoBox("Exaltation Forge", "You need at least 1 Exalted Core.")
-    return
-  end
-  if convergenceFusion then
-    displayInfoBox("Exaltation Forge", "Cannot use Exalted Cores with Convergence Fusion.")
-    return
-  end
-  reduceLoss = not reduceLoss
-  local btn = window:recursiveGetChildById("btnReduceLoss")
-  local lbl = window:recursiveGetChildById("tierLossLabel")
-  if btn then btn:setOn(reduceLoss) end
-  if lbl then
-    lbl:setText(reduceLoss and "50%" or "100%")
-    lbl:setColor(reduceLoss and "#44ad25" or "#d33c3c")
-  end
-end
-
--- ============================================================
--- SLOT UPDATE / RESULTS
--- ============================================================
-function onSlotUpdate(data)
-  if data.slot == 1 then slot1Data = data.item else slot2Data = data.item end
-  updateForgeButton()
-end
-
-function onFusionResult(data)
-  playerMoney   = data.money   or playerMoney
-  playerSlivers = data.slivers or playerSlivers
-  playerCores   = data.cores   or playerCores
-  updateResourcesUI()
-  local msg = data.message or (data.success and "Fusion successful!" or "Fusion failed.")
-  if data.success then
-    local lbl = window:recursiveGetChildById("resultLabel")
-    if lbl then
-      local isPreserved = msg:find("preserved", 1, true)
-      lbl:setText(msg)
-      lbl:setColor(isPreserved and "#f0c040" or "#44ad25")
-    end
-    showResultPanel(true)
-  else
-    showError(msg)
-    displayInfoBox("Exaltation Forge", msg)
-  end
-  scheduleEvent(function()
-    slot1Data = nil ; slot2Data = nil
-    improveChance = false ; reduceLoss = false ; convergenceFusion = false
-    local bi = window and window:recursiveGetChildById("btnImproveChance")
-    local br = window and window:recursiveGetChildById("btnReduceLoss")
-    local bc = window and window:recursiveGetChildById("btnConvergenceFusion")
-    local selSlot  = window and window:recursiveGetChildById("fusionSelectedSlot")
-    local convList = window and window:recursiveGetChildById("convergenceItemList")
-    local convSbar = window and window:recursiveGetChildById("convergenceListScrollbar")
-    if bi then bi:setOn(false) end
-    if br then br:setOn(false) end
-    if bc then bc:setOn(false) end
-    local chk = window and window:recursiveGetChildById("convergenceCheck")
-    if chk then chk:setVisible(false) end
-    if selSlot  then selSlot:setVisible(true) end
-    if convList then convList:setVisible(false) end
-    if convSbar then convSbar:setVisible(false) end
-    local s = window and window:recursiveGetChildById("fusionSlot1Item")
-    local b1 = window and window:recursiveGetChildById("fusionBtnItem1")
-    local b2 = window and window:recursiveGetChildById("fusionBtnItem2")
-    if s  then s:setItemId(0)  end
-    if b1 then b1:setItemId(0) end
-    if b2 then b2:setItemId(0) end
-    updateForgeButton()
-  end, 3000)
-end
-
-function onTransferResult(data)
-  playerMoney   = data.money   or playerMoney
-  playerSlivers = data.slivers or playerSlivers
-  playerCores   = data.cores   or playerCores
-  updateResourcesUI()
-  local msg = data.message or (data.success and "Transfer successful!" or "Transfer failed.")
-  if data.success then
-    local lbl = window:recursiveGetChildById("resultLabel")
-    if lbl then lbl:setText(msg) ; lbl:setColor("#44ad25") end
-    showResultPanel(true)
-  else
-    showError(msg)
-    displayInfoBox("Exaltation Forge", msg)
-  end
-  scheduleEvent(function()
-    slot1Data = nil ; slot2Data = nil ; convergenceTransfer = false
-    local s1 = window and window:recursiveGetChildById("slot1")
-    local b1 = window and window:recursiveGetChildById("transferBtnItem1")
-    local b2 = window and window:recursiveGetChildById("transferBtnItem2")
-    local bc = window and window:recursiveGetChildById("btnConvergenceTransfer")
-    if s1 then s1:setItemId(0) end
-    if b1 then b1:setItemId(0) end
-    if b2 then b2:setItemId(0) end
-    if bc then bc:setOn(false) end
-    local chkT = window and window:recursiveGetChildById("convergenceTransferCheck")
-    if chkT then chkT:setVisible(false) end
-    if cl then cl:setText("0 / 1") ; cl:setColor("#d33c3c") end
-    updateForgeButton()
-  end, 3000)
-end
-
-function onConvertResult(data)
-  playerMoney   = data.money   or playerMoney
-  playerSlivers = data.slivers or playerSlivers
-  playerCores   = data.cores   or playerCores
-  updateResourcesUI()
-  local msg = data.message or "Conversion done."
-  if data.success then
-    local lbl = window:recursiveGetChildById("resultLabel")
-    if lbl then lbl:setText(msg) ; lbl:setColor("#44ad25") end
-    showResultPanel(true)
-  else
-    showError(msg)
-    displayInfoBox("Exaltation Forge", msg)
-  end
-end
-
-function onHistory(data)
-  forgeHistory      = data.entries or {}
-  historyPage       = data.page or historyPage
-  historyTotalPages = data.totalPages or math.max(1, math.ceil(#forgeHistory / HISTORY_PAGE_SIZE))
-  renderHistory()
-end
-
--- ============================================================
--- UI HELPERS
--- ============================================================
-function selectTab(tab)
-  if not window then return end
-  activeTab = tab
-  local tabs = { "fusion", "transfer", "conversion", "history" }
-  for _, t in ipairs(tabs) do
-    local panel = window:recursiveGetChildById(t .. "Panel")
-    local btn   = window:recursiveGetChildById("btnTab_" .. t)
-    if panel then panel:setVisible(t == tab) end
-    if btn   then btn:setOn(t == tab) end
-  end
-  showResultPanel(false)
-  if tab == "history" then sendAction("history", { page = historyPage }) end
-end
-
-function updateResourcesUI()
-  if not window then return end
-  local m = window:recursiveGetChildById("moneyCount")
-  local d = window:recursiveGetChildById("dustCount")
-  local s = window:recursiveGetChildById("sliversCount")
-  local c = window:recursiveGetChildById("coresCount")
-  if m then m:setText(formatNumber(playerMoney)) end
-  if d then d:setText(playerDust .. "/" .. playerDustMax) end
-  if s then s:setText(tostring(playerSlivers)) end
-  if c then c:setText(tostring(playerCores)) end
-end
-
-function updateForgeButton()
-  if not window then return end
-  local bf = window:recursiveGetChildById("btnFusion")
-  local bt = window:recursiveGetChildById("btnTransfer")
-  if bf then
-    local canFuse
-    if convergenceFusion then
-      -- Convergence: precisa do item principal (slot1) e do segundo (slot2)
-      canFuse = slot1Data ~= nil and slot2Data ~= nil
-    else
-      canFuse = slot1Data and (slot1Data.count or 0) >= 2
-    end
-    if canFuse then bf:enable() else bf:disable() end
-  end
-  if bt then
-    if slot1Data and slot2Data then bt:enable() else bt:disable() end
-  end
-end
-
-function showResultPanel(visible)
-  if not window then return end
-  local p = window:recursiveGetChildById("resultPanel")
-  if p then p:setVisible(visible) end
-  local d = window:recursiveGetChildById("descriptionPanel")
-  if d then d:setVisible(not visible) end
-end
-
--- ============================================================
--- ACTIONS
--- ============================================================
-function doFusion()
-  if not slot1Data then
-    displayInfoBox("Exaltation Forge", "Select an item to fuse first.")
-    return
-  end
-  local tier = math.floor(slot1Data.tier or 0)
-  local cls  = math.floor(slot1Data.classification or 0)
-  local costs = {1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,11000}
-  local goldCost = costs[tier + 1] or 0
-  local dustNeeded = convergenceFusion and 130 or 100
-
-  if convergenceFusion and cls ~= 4 then
-    displayInfoBox("Exaltation Forge", "Convergence Fusion is only available for Class 4 items.")
-    return
-  end
-  if playerMoney < goldCost then
-    displayInfoBox("Exaltation Forge", "Not enough gold.\nRequired: " .. formatNumber(goldCost) .. " gp")
-    return
-  end
-  if playerDust < dustNeeded then
-    displayInfoBox("Exaltation Forge", "Not enough dust.\nRequired: " .. dustNeeded .. "\nYou have: " .. playerDust)
-    return
-  end
-  if not convergenceFusion and (slot1Data.count or 0) < 2 then
-    displayInfoBox("Exaltation Forge", "You need 2x " .. (slot1Data.name or "item") .. " Tier " .. tier .. " to fuse.\nYou have: " .. (slot1Data.count or 0))
-    return
-  end
-  local coresNeeded = (improveChance and 1 or 0) + (reduceLoss and 1 or 0)
-  if coresNeeded > 0 and playerCores < coresNeeded then
-    displayInfoBox("Exaltation Forge", "Not enough Exalted Cores.\nRequired: " .. coresNeeded)
-    return
-  end
-  showResultPanel(false)
-  sendAction("fusion", {
-    improveChance = improveChance,
-    reduceLoss    = reduceLoss,
-    convergence   = convergenceFusion,
-    selectedId    = slot1Data.id,
-    selectedTier  = tier,
-    secondItemId  = convergenceFusion and slot2Data and slot2Data.id or nil,
-  })
-end
-
-function doTransfer()
-  if not slot1Data or not slot2Data then
-    displayInfoBox("Exaltation Forge", "Select a donor item (Tier 2+) and a receiver item (Tier 0).")
-    return
-  end
-  local donorTier  = math.floor(slot1Data.tier or 0)
-  local donorClass = math.floor(slot1Data.classification or 0)
-  local recvTier   = math.floor(slot2Data.tier or 0)
-  local recvClass  = math.floor(slot2Data.classification or 0)
-  local dustNeeded = convergenceTransfer and 160 or 100
-
-  if convergenceTransfer and donorClass ~= 4 then
-    displayInfoBox("Exaltation Forge", "Convergence Transfer is only available for Class 4 items.")
-    return
-  end
-  if donorClass <= 1 then
-    displayInfoBox("Exaltation Forge", "Class 1 items cannot transfer tiers.")
-    return
-  end
-  if donorTier < 2 then
-    displayInfoBox("Exaltation Forge", "Donor item must be Tier 2 or higher.")
-    return
-  end
-  if recvTier ~= 0 then
-    displayInfoBox("Exaltation Forge", "Receiver item must be Tier 0.")
-    return
-  end
-  if donorClass ~= recvClass then
-    displayInfoBox("Exaltation Forge", "Both items must be of the same class.")
-    return
-  end
-  if playerDust < dustNeeded then
-    displayInfoBox("Exaltation Forge", "Not enough Dust. Required: " .. dustNeeded .. "\nYou have: " .. playerDust)
-    return
-  end
-  local targetTier = donorTier - 1
-  local costEntry  = getTransferCost(donorClass, targetTier)
-  if costEntry then
-    if playerMoney < costEntry.gold then
-      displayInfoBox("Exaltation Forge", "Not enough gold.\nRequired: " .. formatNumber(costEntry.gold) .. " gp")
-      return
-    end
-    if playerCores < costEntry.cores then
-      displayInfoBox("Exaltation Forge", "Not enough Exalted Cores.\nRequired: " .. costEntry.cores)
-      return
-    end
-  end
-  showResultPanel(false)
-  sendAction("transfer", {
-    donorId      = slot1Data.id,
-    donorTier    = donorTier,
-    receiverId   = slot2Data.id,
-    receiverTier = recvTier,
-    convergence  = convergenceTransfer,
-  })
-end
-
-function doConvertDust()
-  if playerDust < 60 then
-    displayInfoBox("Exaltation Forge", "You need at least 60 dust.\nYou have: " .. playerDust)
-    return
-  end
-  sendAction("convert_dust", {})
-end
-
-function doConvertSlivers()
-  if playerSlivers < 50 then
-    displayInfoBox("Exaltation Forge", "You need at least 50 slivers.\nYou have: " .. playerSlivers)
-    return
-  end
-  showResultPanel(false)
-  sendAction("convert_slivers", {})
-end
-
--- ============================================================
--- HISTORY
--- ============================================================
-function renderHistory()
-  if not window then return end
-  local list = window:recursiveGetChildById("historyList")
-  if not list then return end
-  list:destroyChildren()
-  for _, entry in ipairs(forgeHistory) do
-    local row = g_ui.createWidget("ForgeHistoryRow", list)
-    row:recursiveGetChildById("historyDate"):setText(entry.date or "")
-    row:recursiveGetChildById("historyAction"):setText(entry.action or "")
-    local dl = row:recursiveGetChildById("historyDetail")
-    dl:setText(entry.details or "")
-    dl:setColor((entry.action or ""):find("Failed", 1, true) and "#d33c3c" or "#44ad25")
-  end
-  local total = historyTotalPages
-  local pl = window:recursiveGetChildById("historyPageLabel")
-  if pl then pl:setText(historyPage .. "/" .. total) end
-  local pp = window:recursiveGetChildById("btnHistoryPrev")
-  local np = window:recursiveGetChildById("btnHistoryNext")
-  if pp then if historyPage <= 1 then pp:disable() else pp:enable() end end
-  if np then if historyPage >= total then np:disable() else np:enable() end end
-end
-
-function historyPrevPage()
-  if historyPage > 1 then historyPage = historyPage - 1 ; sendAction("history", { page = historyPage }) end
-end
-
-function historyNextPage()
-  if historyPage < historyTotalPages then historyPage = historyPage + 1 ; sendAction("history", { page = historyPage }) end
-end
-
--- ============================================================
--- MISC
--- ============================================================
-function showError(msg)
-  if not window then return end
-  local lbl = window:recursiveGetChildById("errorLabel")
-  if lbl then
-    lbl:setText(msg) ; lbl:show()
-    scheduleEvent(function() if lbl then lbl:hide() end end, 3500)
-  end
-end
-
-function formatNumber(n)
-  local s = tostring(math.floor(n or 0))
-  local r, c = "", 0
-  for i = #s, 1, -1 do
-    if c > 0 and c % 3 == 0 then r = "." .. r end
-    r = s:sub(i,i) .. r ; c = c + 1
-  end
-  return r
+function hideForge()
+  forgeWindow:hide()
+  setButtonOn(false)
 end
 
 function show()
-  if not window then window = g_ui.displayUI("forge") end
-  selectTab(activeTab)
-  sendAction("open", {})
-  window:show() ; window:raise() ; window:focus()
-  if forgeButton then forgeButton:setOn(true) end
+  if not forgeWindow:isVisible() then
+    forgeWindow:show()
+    forgeWindow:raise()
+    forgeWindow:focus()
+    loadMenu('fusionMenu')
+  end
+  setButtonOn(true)
+  updateResourceLabels()
 end
 
-function hide()
-  if not window then return end
-  window:hide()
-  if forgeButton then forgeButton:setOn(false) end
+function loadMenu(menuId)
+  fusionMenu:hide()
+  transferMenu:hide()
+  conversionMenu:hide()
+  historyMenu:hide()
+
+  local buttons = forgeWindow.panelButtons
+  buttons:getChildById('fusionButton'):setChecked(menuId == 'fusionMenu')
+  buttons:getChildById('transferButton'):setChecked(menuId == 'transferMenu')
+  buttons:getChildById('conversionButton'):setChecked(menuId == 'conversionMenu')
+  buttons:getChildById('historyButton'):setChecked(menuId == 'historyMenu')
+
+  if menuId == 'fusionMenu' then
+    fusionMenu:show()
+    ForgeSystem.updateFusion()
+  elseif menuId == 'transferMenu' then
+    transferMenu:show()
+    ForgeSystem.updateTransfer()
+  elseif menuId == 'conversionMenu' then
+    conversionMenu:show()
+    ForgeSystem.updateConversion()
+  elseif menuId == 'historyMenu' then
+    historyMenu:show()
+    requestForgeHistory()
+  end
+
+  updateResourceLabels()
 end
 
-function toggle()
-  if window and window:isVisible() then hide() else show() end
+function offlineForge()
+  ForgeSystem.cancelResultEvents()
+  if forgeWindow then
+    forgeWindow:hide()
+  end
+  if resultWindow then
+    resultWindow:hide()
+  end
+  setButtonOn(false)
+  forgeButton = nil -- o botao pertence ao sidemenu e e recriado no proximo login
+  ForgeSystem.inForgeFusion = false
+  ForgeSystem.clearFusion()
+  ForgeSystem.clearTransfer()
+
+  ForgeSystem.fusionData = {}
+  ForgeSystem.fusionConvergenceData = {}
+  ForgeSystem.transferData = {}
+  ForgeSystem.transferConvergenceData = {}
+end
+
+local function onResourcesChanged()
+  if not forgeWindow then
+    return
+  end
+  updateResourceLabels()
+  ForgeSystem.checkFusionButton()
+  ForgeSystem.updateConversion()
+end
+
+-- ---------------------------------------------------------------- recebimento
+local function setResources(r)
+  if type(r) ~= "table" then
+    return
+  end
+  resources[ResourceBank] = r.bank or 0
+  resources[ResourceInventary] = r.money or 0
+  resources[ResourceForgeDust] = r.dust or 0
+  resources[ResourceForgeSlivers] = r.slivers or 0
+  resources[ResourceForgeExaltedCore] = r.cores or 0
+  if r.dustLimit then
+    ForgeSystem.maxPlayerDust = r.dustLimit
+  end
+  if r.dustRaiseCost then
+    ForgeSystem.dustPrice = r.dustRaiseCost
+    ForgeSystem.dustCost = r.dustRaiseCost
+  end
+end
+
+local function onConfig(cfg)
+  ForgeIds.dust = cfg.ids and cfg.ids.dust or 0
+  ForgeIds.sliver = cfg.ids and cfg.ids.sliver or 0
+  ForgeIds.core = cfg.ids and cfg.ids.core or 0
+  ForgeIds.gold = cfg.ids and cfg.ids.gold or 0
+
+  local classPrice = {}
+  for _, entry in ipairs(cfg.classPrices or {}) do
+    local tiers = {}
+    for _, t in ipairs(entry.tiers or {}) do
+      tiers[t.tier] = t.price
+    end
+    classPrice[entry.classId] = { entry.classId, tiers }
+  end
+
+  fusionChances = {}
+  for _, t in ipairs(cfg.fusionChances or {}) do
+    fusionChances[t.tier] = t.chance
+  end
+
+  transferCosts = {}
+  for _, t in ipairs(cfg.transferCosts or {}) do
+    transferCosts[t.classId] = transferCosts[t.classId] or {}
+    transferCosts[t.classId][t.tier] = { gold = t.gold, cores = t.cores }
+  end
+
+  local convergencePrices = {}
+  for _, t in ipairs(cfg.convergencePrices or {}) do
+    convergencePrices[t.tier] = t.price
+  end
+
+  local sliversPerConversion = cfg.sliversPerConversion or 3
+  ForgeSystem.init(classPrice, {}, convergencePrices, {},
+    math.floor((cfg.dustPerConversion or 60) / sliversPerConversion), -- dust por sliver
+    sliversPerConversion,
+    cfg.sliversPerCore or 50,
+    0, 0,                             -- custo do proximo aumento: vem em 'resources'
+    cfg.dustMaxLimit or 300,          -- teto do limite de dust
+    cfg.dustFusion or 100,
+    cfg.dustConvergence or 130,
+    cfg.dustTransfer or 100,
+    0,                                -- convergence transfer: desativado
+    0,                                -- chance base: varia por tier (forgeFusionChance)
+    cfg.improveBonus or 15,
+    cfg.tierLossReduced or 5)
+  ForgeSystem.tierLossBase = cfg.tierLossBase or 10
+  ForgeSystem.dustLevelStep = cfg.dustLimitStep or 20
+end
+
+local function onOpen(data)
+  setResources(data.resources)
+
+  itemInfo = {}
+  for _, info in ipairs(data.itemInfo or {}) do
+    itemInfo[info.id] = { cls = info.cls, cat = info.cat }
+  end
+
+  local fusionData = {}
+  for _, item in ipairs(data.fusionItems or {}) do
+    table.insert(fusionData, { item.id, item.tier, item.count })
+  end
+
+  local convergenceData = {}
+  for _, item in ipairs(data.convergenceItems or {}) do
+    table.insert(convergenceData, { item.id, item.tier, item.count })
+  end
+
+  local transferData = {}
+  for _, donor in ipairs(data.transfers or {}) do
+    local receivers = {}
+    for _, receiver in ipairs(donor.receivers or {}) do
+      receivers[receiver.id] = receiver.count
+    end
+    table.insert(transferData, { donor.id, donor.tier, donor.count, receivers })
+  end
+
+  ForgeSystem.onForgeData(fusionData, convergenceData, transferData, {}, ForgeSystem.maxPlayerDust or 100)
+  updateResourceLabels()
+end
+
+local function onResult(r)
+  setResources(r.resources)
+  if r.actionType == 1 then
+    ForgeSystem.onForgeTransfer(false, r.success, r.leftItemId, r.leftTier, r.rightItemId, r.rightTier)
+  else
+    ForgeSystem.onForgeFusion(r.convergence, r.success, r.leftItemId, r.leftTier, r.rightItemId, r.rightTier,
+      r.bonus or 0, r.itemResult or 0, r.tierResult or 0, r.coreCount or 0)
+  end
+end
+
+local function onHistory(data)
+  local history = {}
+  for _, h in ipairs(data.entries or {}) do
+    table.insert(history, { h.createdAt, h.actionType, h.description })
+  end
+  ForgeSystem.onForgeHistory(history)
+end
+
+function onExtendedOpcode(protocol, opcode, buffer)
+  local ok, decoded = pcall(json.decode, buffer)
+  if not ok or type(decoded) ~= "table" then
+    g_logger.error("[Forge] JSON invalido: " .. tostring(decoded))
+    return
+  end
+
+  local action, data = decoded.action, decoded.data or {}
+  if action == "config" then
+    onConfig(data)
+  elseif action == "open" then
+    onOpen(data)
+  elseif action == "resources" then
+    setResources(data)
+    onResourcesChanged()
+  elseif action == "result" then
+    onResult(data)
+  elseif action == "history" then
+    onHistory(data)
+  elseif action == "carriers" then
+    dustCarriers = {}
+    addDustCarriers(data.entries)
+  elseif action == "carrier_add" then
+    addDustCarriers(data.entries)
+  elseif action == "carrier_remove" then
+    removeDustCarriers(data.ids)
+  elseif action == "error" then
+    ForgeSystem.inForgeFusion = false
+    if data.resources then
+      setResources(data.resources)
+      onResourcesChanged()
+    end
+    displayErrorBox(tr('Exaltation Forge'), data.message or tr('Action not possible.'))
+  end
 end

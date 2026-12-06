@@ -1,0 +1,23 @@
+// Classes que a janela da forja (vinda do TibinOT) usa e que o TVP nao tem.
+NewMainWindow < MainWindow
+  anchors.centerIn: parent
+
+WindowPanel < Panel
+  image-source: /images/ui/window
+  padding-top: 3
+  padding-left: 7
+  padding-bottom: 7
+  padding-right: 7
+  image-border: 4
+  image-border-top: 17
+
+BigItem < UIItem
+  size: 66 66
+  padding: 1
+  image-source: /modules/game_forge/img/images/ui/item66
+  font: verdana-11px-rounded
+  border-color: white
+  color: white
+
+  $disabled:
+    color: #646464
