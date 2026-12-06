@@ -23,9 +23,9 @@ CORPSES = [  # (nome, cadeia de server ids 10.98 na ordem do decay)
     ('wyrm', [8941, 8942, 8943, 8944]),
 ]
 # dat 8.00 raw
-RAW = {'Container': 4, 'ForceUse': 6, 'MultiUse': 7, 'NotMoveable': 14, 'Pickupable': 17, 'LyingCorpse': 27}
+RAW = {'Container': 4, 'Stackable': 5, 'ForceUse': 6, 'MultiUse': 7, 'NotMoveable': 14, 'Pickupable': 17, 'LyingCorpse': 27}
 ATTR_KEYS = ('Container', 'ForceUse', 'NotMoveable', 'LyingCorpse')  # flags copiadas; port_timeguardian1261 inclui MultiUse/Pickupable
-OTB_USEABLE, OTB_PICKUPABLE, OTB_MOVEABLE, GROUP_CONTAINER = 0x10, 0x20, 0x40, 2
+OTB_USEABLE, OTB_PICKUPABLE, OTB_MOVEABLE, OTB_STACKABLE, GROUP_CONTAINER = 0x10, 0x20, 0x40, 0x80, 2
 
 
 def xml_items(path):
@@ -81,6 +81,7 @@ def main(apply):
         oflags = 0 if f.get('NotMoveable') else OTB_MOVEABLE
         if 'MultiUse' in ATTR_KEYS and f.get('MultiUse'): oflags |= OTB_USEABLE
         if 'Pickupable' in ATTR_KEYS and f.get('Pickupable'): oflags |= OTB_PICKUPABLE
+        if 'Stackable' in ATTR_KEYS and f.get('Stackable'): oflags |= OTB_STACKABLE
         otb_nodes += otb_node(sid, cid, oflags, GROUP_CONTAINER if f.get('Container') else 0)
         head, attrs = x98[src]
         lines = ['\t<item id="%d"%s>' % (sid, head)]
