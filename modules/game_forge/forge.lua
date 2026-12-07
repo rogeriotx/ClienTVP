@@ -129,29 +129,71 @@ end
 
 -- ---------------------------------------------------------------- criaturas influenciadas e diabolicas
 -- Servidor: data/scripts/customs/Exalted Forge/forge_creatures.lua
--- Influenciadas: 1 a 5 estrelas sobre o nome. Diabolicas: 5 estrelas e icone de dust com "!" no lugar do emblema.
-local STAR_PATH = '/modules/game_forge/img/stars/star_%d'
-local FIEND_EMBLEM = 10 -- valor que o gamelib nao conhece, para ele nao trocar a imagem
-local FIEND_ICON = '/modules/game_forge/img/stars/fiend'
-local INFLUENCED_STAR = 200
+-- Influenciadas: estrelas em piramide (1 a 5) ao lado da barra de vida.
+-- Diabolicas: piramide de 5 estrelas com "!" laranja.
+-- As duas recebem um shader no outfit, com a cor conforme as estrelas (STAR_SHADERS).
+local STAR_PATH = '/modules/game_forge/img/stars/pyramid_%d'
+local FIEND_PATH = '/modules/game_forge/img/stars/pyramid_fiend'
+-- cor do shader por quantidade de estrelas (diabolica = 5 estrelas)
+local STAR_SHADERS = {
+  [1] = 'White Energizer',
+  [2] = 'Green Energizer',
+  [3] = 'Blue Energizer',
+  [4] = 'Purple Energizer',
+  [5] = 'Orange Energizer',
+}
+
+local function markShader(entry)
+  local stars = entry.fiend and 5 or math.max(1, math.min(5, entry.stars or 1))
+  return STAR_SHADERS[stars]
+end
+local INFLUENCED_STAR = 200 -- valor que o gamelib nao conhece (1-3 trocam imagem e shader)
 local dustCarriers = {} -- [id] = { stars = n } ou { fiend = true }
+
+-- setOutfit chama onOutfitChange; a trava impede que o nosso proprio setOutfit dispare a
+-- reaplicacao (laco infinito quando o outfit e um item: o client ignora o shader e o valor nao fica)
+local applyingShader = false
+
+local function setShader(creature, shader)
+  if applyingShader then
+    return
+  end
+  local outfit = creature:getOutfit()
+  if (outfit.shader or '') ~= shader then
+    outfit.shader = shader
+    applyingShader = true
+    pcall(function() creature:setOutfit(outfit) end)
+    applyingShader = false
+  end
+end
 
 local function clearMark(creature)
   creature:setStar(0)
   creature:setEmblem(0)
+  setShader(creature, '')
 end
 
+local applyingMark = false
+
 local function applyMark(creature, entry)
-  clearMark(creature)
-  local stars = entry.fiend and 5 or entry.stars
+  if applyingMark then
+    return
+  end
+  applyingMark = true
+  local texture
   if entry.fiend then
-    creature:setEmblem(FIEND_EMBLEM)
-    creature:setEmblemTexture(FIEND_ICON)
+    texture = FIEND_PATH
+  elseif entry.stars and entry.stars > 0 then
+    texture = string.format(STAR_PATH, math.min(5, entry.stars))
   end
-  if stars and stars > 0 then
-    creature:setStar(INFLUENCED_STAR) -- valor que o gamelib nao conhece (1-3 trocam imagem e shader)
-    creature:setStarTexture(string.format(STAR_PATH, math.min(5, stars)))
+  if texture then
+    creature:setStar(INFLUENCED_STAR)
+    creature:setStarTexture(texture)
+    setShader(creature, markShader(entry))
+  else
+    clearMark(creature)
   end
+  applyingMark = false
 end
 
 local function addDustCarriers(entries)
@@ -178,6 +220,29 @@ local function onCreatureAppear(creature)
   local entry = dustCarriers[creature:getId()]
   if entry then
     applyMark(creature, entry)
+  end
+end
+
+-- O client zera a estrela toda vez que o servidor reenvia uma criatura que ja conhece
+-- (teleporte, voltar para a tela, troca de andar) e nesse caso nao chama onAppear: reaplica aqui.
+local function onCreatureStarChange(creature, star)
+  if applyingMark or star == INFLUENCED_STAR then
+    return
+  end
+  local entry = dustCarriers[creature:getId()]
+  if entry then
+    applyMark(creature, entry)
+  end
+end
+
+-- o servidor reenvia o outfit (ex.: troca de aparencia) sem o shader: aplica de novo
+local function onCreatureOutfitChange(creature, outfit)
+  if applyingShader then
+    return
+  end
+  local entry = dustCarriers[creature:getId()]
+  if entry and (outfit.shader or '') ~= markShader(entry) then
+    setShader(creature, markShader(entry))
   end
 end
 
@@ -228,7 +293,7 @@ function init()
 
   ProtocolGame.registerExtendedOpcode(FORGE_OPCODE, onExtendedOpcode)
   connect(g_game, { onGameStart = onGameStart, onGameEnd = offlineForge })
-  connect(Creature, { onAppear = onCreatureAppear })
+  connect(Creature, { onAppear = onCreatureAppear, onOutfitChange = onCreatureOutfitChange, onStarChange = onCreatureStarChange })
   if g_game.isOnline() then
     onGameStart()
   end
@@ -238,7 +303,7 @@ function terminate()
   ForgeSystem.cancelResultEvents()
   ProtocolGame.unregisterExtendedOpcode(FORGE_OPCODE, onExtendedOpcode)
   disconnect(g_game, { onGameStart = onGameStart, onGameEnd = offlineForge })
-  disconnect(Creature, { onAppear = onCreatureAppear })
+  disconnect(Creature, { onAppear = onCreatureAppear, onOutfitChange = onCreatureOutfitChange, onStarChange = onCreatureStarChange })
 
   if selectedItemFusionRadio then selectedItemFusionRadio:destroy() end
   if selectedConvergenceFusionRadio then selectedConvergenceFusionRadio:destroy() end
@@ -465,7 +530,26 @@ local function onHistory(data)
   ForgeSystem.onForgeHistory(history)
 end
 
+-- Mensagens grandes chegam em partes: "S" inicio, "P" meio, "E" fim (data/lib/core/player.lua no servidor).
+local pendingBuffer = nil
+
 function onExtendedOpcode(protocol, opcode, buffer)
+  local status = buffer:sub(1, 1)
+  if status == "S" then
+    pendingBuffer = buffer:sub(2)
+    return
+  elseif status == "P" or status == "E" then
+    if not pendingBuffer then
+      return -- parte sem inicio (perdeu o S)
+    end
+    pendingBuffer = pendingBuffer .. buffer:sub(2)
+    if status == "P" then
+      return
+    end
+    buffer = pendingBuffer
+    pendingBuffer = nil
+  end
+
   local ok, decoded = pcall(json.decode, buffer)
   if not ok or type(decoded) ~= "table" then
     g_logger.error("[Forge] JSON invalido: " .. tostring(decoded))

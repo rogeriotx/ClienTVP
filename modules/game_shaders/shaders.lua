@@ -191,6 +191,10 @@ function init()
 	
 	g_shaders.createOutfitShader("Orange Energizer", "/shaders/outfit/expand_vertex", "/shaders/outfit/energizer_orange")
 	
+	g_shaders.createOutfitShader("Purple Energizer", "/shaders/outfit/expand_vertex", "/shaders/outfit/energizer_purple")
+	
+	g_shaders.createOutfitShader("Green Energizer", "/shaders/outfit/expand_vertex", "/shaders/outfit/energizer_green")
+	
 	g_shaders.createOutfitShader("Yellow Pixent", "/shaders/outfit/expand_vertex", "/shaders/outfit/shine122")
 	
 	g_shaders.createOutfitShader("Green Pixent", "/shaders/outfit/expand_vertex", "/shaders/outfit/pixent_green")
