@@ -14,7 +14,38 @@ function ProtocolGame:onOpcode(opcode, msg)
   return false
 end
 
+-- O servidor (data/lib/core/player.lua) divide mensagens acima de 8192 bytes em partes:
+-- "S" + inicio, "P" + meio, "E" + fim. Aqui as partes sao juntadas antes de chegar a qualquer
+-- modulo, entao todos recebem a mensagem inteira. So conta como inicio um "S" seguido de JSON,
+-- e "P"/"E" so se ja houver uma mensagem em partes nesse opcode (nao engole texto comum).
+local chunkedData = {}
+
+local function joinChunks(opcode, buffer)
+  local status = buffer:sub(1, 1)
+  if status == "S" then
+    local first = buffer:sub(2, 2)
+    if first == "{" or first == "[" then
+      chunkedData[opcode] = buffer:sub(2)
+      return nil
+    end
+  elseif (status == "P" or status == "E") and chunkedData[opcode] then
+    chunkedData[opcode] = chunkedData[opcode] .. buffer:sub(2)
+    if status == "P" then
+      return nil
+    end
+    local full = chunkedData[opcode]
+    chunkedData[opcode] = nil
+    return full
+  end
+  return buffer
+end
+
 function ProtocolGame:onExtendedOpcode(opcode, buffer)
+  buffer = joinChunks(opcode, buffer)
+  if not buffer then
+    return
+  end
+
   local callback = extendedCallbacks[opcode]
   if callback then
     callback(self, opcode, buffer)
