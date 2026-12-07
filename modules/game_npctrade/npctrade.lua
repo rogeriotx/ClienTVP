@@ -1,3 +1,24 @@
+-- O servidor pbOT aceita no maximo 100 por compra/venda (quantidade em 1 byte, recusa acima de
+-- 100 em Game::playerPurchaseItem/playerSellItem). Quantidades maiores vao em lotes de ate 100.
+local SERVER_MAX_TRADE_AMOUNT = 100
+
+local function tradeInBatches(send, item, amount, ...)
+  amount = math.floor(tonumber(amount) or 0)
+  while amount > 0 do
+    local batch = math.min(amount, SERVER_MAX_TRADE_AMOUNT)
+    send(item, batch, ...)
+    amount = amount - batch
+  end
+end
+
+function buyItemInBatches(item, amount, ignoreCapacity, withBackpack)
+  tradeInBatches(g_game.buyItem, item, amount, ignoreCapacity, withBackpack)
+end
+
+function sellItemInBatches(item, amount, ignoreEquipped)
+  tradeInBatches(g_game.sellItem, item, amount, ignoreEquipped)
+end
+
 BUY = 1
 SELL = 2
 CURRENCY = 'gold'
@@ -268,9 +289,9 @@ function onTradeClick()
     
     if getCurrentTradeType() == BUY then
       b, c, d = quantityScroll:getValue(), ignoreCapacity:isChecked(), buyWithBackpack:isChecked()
-      g_game.buyItem(a, b, c, d)
+      buyItemInBatches(a, b, c, d)
     else
-      g_game.sellItem(a, b, c)
+      sellItemInBatches(a, b, c)
     end
   end
 
@@ -897,6 +918,6 @@ function sellAll(delayed, exceptions)
     end
   end
   for _, entry in ipairs(queue) do
-    g_game.sellItem(entry[1], entry[2], entry[3])
+    sellItemInBatches(entry[1], entry[2], entry[3])
   end
 end

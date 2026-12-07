@@ -196,12 +196,33 @@ local function applyMark(creature, entry)
   applyingMark = false
 end
 
+-- servidor manda [id, estrelas] (0 = diabolica); o formato antigo {id, stars/fiend} tambem vale
+local function normalizeCarrier(entry)
+  if type(entry) ~= 'table' then
+    return nil
+  end
+  if entry.id then
+    return entry
+  end
+  local id, stars = tonumber(entry[1]), tonumber(entry[2]) or 0
+  if not id then
+    return nil
+  end
+  if stars <= 0 then
+    return { id = id, fiend = true }
+  end
+  return { id = id, stars = stars }
+end
+
 local function addDustCarriers(entries)
-  for _, entry in ipairs(entries or {}) do
-    dustCarriers[entry.id] = entry
-    local creature = g_map.getCreatureById(entry.id)
-    if creature then
-      applyMark(creature, entry)
+  for _, raw in ipairs(entries or {}) do
+    local entry = normalizeCarrier(raw)
+    if entry then
+      dustCarriers[entry.id] = entry
+      local creature = g_map.getCreatureById(entry.id)
+      if creature then
+        applyMark(creature, entry)
+      end
     end
   end
 end
