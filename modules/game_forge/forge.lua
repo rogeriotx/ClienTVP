@@ -284,6 +284,19 @@ local function setButtonOn(state)
   end
 end
 
+-- Enquanto a janela da forja (ou a do resultado) estiver aberta, so ela recebe clique e teclado:
+-- mochilas e mapa ficam travados. O bau com o item chega na mochila antes de a animacao do
+-- resultado terminar; a trava so sai ao fechar a janela.
+local function lockWhileVisible(window)
+  window.onVisibilityChange = function(widget, visible)
+    if visible then
+      widget:lock()
+    else
+      widget:unlock()
+    end
+  end
+end
+
 function init()
   ForgeSystem.tierLossBase = 10 -- substituido pelo 'config' do servidor
   g_ui.importStyle('styles/base')
@@ -305,6 +318,9 @@ function init()
 
   resultWindow = g_ui.displayUI('styles/result')
   resultWindow:hide()
+
+  lockWhileVisible(forgeWindow)
+  lockWhileVisible(resultWindow)
 
   -- recurso que o servidor nao tem: convergence transfer
   transferMenu.itemTransferPanel.mindPanel.convergenceCheckBox:hide()
@@ -332,10 +348,12 @@ function terminate()
   selectedItemFusionRadio, selectedConvergenceFusionRadio, selectedItemFusionConvectionRadio = nil, nil, nil
 
   if forgeWindow then
+    forgeWindow:unlock()
     forgeWindow:destroy()
     forgeWindow = nil
   end
   if resultWindow then
+    resultWindow:unlock()
     resultWindow:destroy()
     resultWindow = nil
   end
@@ -346,7 +364,7 @@ function onGameStart()
   if not forgeButton then
     local side = modules.game_sidemenu
     forgeButton = side and side.getForgeButton and side.getForgeButton()
-      or modules.client_topmenu.addLeftGameToggleButton('forgeButton', tr('Exaltation Forge'), '/images/topbuttons/shop', toggle)
+      or modules.client_topmenu.addLeftGameToggleButton('forgeButton', tr('Exaltation Forge'), '/images/topbuttons/exaltation_forge', toggle)
   end
   dustCarriers = {}
   sendAction("carriers", {})
@@ -403,6 +421,19 @@ function loadMenu(menuId)
   end
 
   updateResourceLabels()
+end
+
+-- dados novos do servidor com a janela aberta: refaz a aba que esta visivel
+function refreshForgeMenu()
+  if transferMenu:isVisible() then
+    loadMenu('transferMenu')
+  elseif conversionMenu:isVisible() then
+    loadMenu('conversionMenu')
+  elseif historyMenu:isVisible() then
+    updateResourceLabels()
+  else
+    loadMenu('fusionMenu')
+  end
 end
 
 function offlineForge()
@@ -520,6 +551,10 @@ local function onOpen(data)
     table.insert(convergenceData, { item.id, item.tier, item.count })
   end
 
+  -- atForge = false: janela aberta pelo botao, so consulta (o servidor tambem recusa as acoes)
+  ForgeSystem.sideButton = not data.atForge
+  forgeWindow:setText(data.atForge and tr('Exaltation Forge') or tr('Exaltation Forge (view only)'))
+
   local transferData = {}
   for _, donor in ipairs(data.transfers or {}) do
     local receivers = {}
@@ -602,6 +637,11 @@ function onExtendedOpcode(protocol, opcode, buffer)
       setResources(data.resources)
       onResourcesChanged()
     end
-    displayErrorBox(tr('Exaltation Forge'), data.message or tr('Action not possible.'))
+    local box = displayErrorBox(tr('Exaltation Forge'), data.message or tr('Action not possible.'))
+    -- a janela da forja esta travada (so ela recebe clique): a caixa trava por cima dela;
+    -- ao fechar, a trava volta para a janela da forja
+    if box then
+      box:lock()
+    end
   end
 end

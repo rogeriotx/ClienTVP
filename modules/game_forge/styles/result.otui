@@ -112,7 +112,7 @@ NewMainWindow
     size: 192 70
     anchors.top: parent.top
     anchors.horizontalCenter: parent.horizontalCenter
-    margin-top: -85
+    margin-top: -96
     image-source: /modules/game_forge/img/images/ui/dragon-animated
   Panel
     id: contentPanel

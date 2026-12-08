@@ -143,7 +143,7 @@ function ForgeSystem.onForgeData(fusionData, fusionConvergenceData, transferData
 	ForgeSystem.transferData = transferData
 	ForgeSystem.transferConvergenceData = transferConvergenceData
 	ForgeSystem.maxPlayerDust = maxPlayerDust
-	ForgeSystem.sideButton = false
+	-- sideButton (janela so de consulta) e definido em forge.lua (onOpen) a partir do servidor
 	-- guarda o limite real para o destaque do botao da Forge (game_mainpanel)
 	if modules.game_mainpanel and modules.game_mainpanel.setHighlightSeen then
 		modules.game_mainpanel.setHighlightSeen('forgeDustLimit', maxPlayerDust)
@@ -155,7 +155,14 @@ function ForgeSystem.onForgeData(fusionData, fusionConvergenceData, transferData
 	forgeWindow.dustPanel.dust:setText(forgeDustText())
     fusionMenu.itemFusionPanel.mindPanel.convergenceCheckBox:setChecked(false)
     transferMenu.itemTransferPanel.mindPanel.convergenceCheckBox:setChecked(false)
-	if not ForgeSystem.inForgeFusion then
+	-- O servidor manda a lista nova so depois da animacao do resultado: com a janela do resultado
+	-- aberta nao abre a da forja por cima (ela volta no Close); com a da forja aberta, refaz a aba.
+	if ForgeSystem.inForgeFusion or (resultWindow and resultWindow:isVisible()) then
+		return
+	end
+	if forgeWindow:isVisible() then
+		refreshForgeMenu()
+	else
 		show()
 	end
 end
@@ -1104,17 +1111,19 @@ function ForgeSystem.updateConversion()
 	end
 
 	local dust = forgeResource(ResourceForgeDust)
+	local canUse = not ForgeSystem.sideButton -- janela aberta pelo botao: so consulta
 
 	local price1 = ForgeSystem.slivers * ForgeSystem.baseMultipier
 	conversionMenu.windowConvertDust.itemCount.amount:setColor(dust >= price1 and "#c0c0c0" or "#d33c3c")
 
-	conversionMenu.windowConvertDust.dustButton:setEnabled(dust >= price1)
-	conversionMenu.windowConvertDust.dustButton.locked:setVisible(dust < price1)
+	conversionMenu.windowConvertDust.dustButton:setEnabled(canUse and dust >= price1)
+	conversionMenu.windowConvertDust.dustButton.locked:setVisible(not (canUse and dust >= price1))
 
 	conversionMenu.windowConvertSlivers.itemCount.amount:setText(ForgeSystem.totalSlivers)
 	conversionMenu.windowConvertSlivers.itemCount.amount:setColor(forgeResource(ResourceForgeSlivers) >= ForgeSystem.totalSlivers and "#c0c0c0" or "#d33c3c")
-	conversionMenu.windowConvertSlivers.sliverButton:setEnabled(forgeResource(ResourceForgeSlivers) >= ForgeSystem.totalSlivers)
-	conversionMenu.windowConvertSlivers.sliverButton.locked:setVisible(forgeResource(ResourceForgeSlivers) < ForgeSystem.totalSlivers)
+	local hasSlivers = forgeResource(ResourceForgeSlivers) >= ForgeSystem.totalSlivers
+	conversionMenu.windowConvertSlivers.sliverButton:setEnabled(canUse and hasSlivers)
+	conversionMenu.windowConvertSlivers.sliverButton.locked:setVisible(not (canUse and hasSlivers))
 
 	-- 2026-09-28: o servidor manda o custo atual do proximo aumento (dustPrice); antes o cliente
 	-- calculava 80 + estagios e o servidor cobrava 25 + estagios.
@@ -1138,8 +1147,9 @@ function ForgeSystem.updateConversion()
 		conversionMenu.windowIncreaseDustLimit.nextDust:setVisible(true)
 	end
 
-	conversionMenu.windowIncreaseDustLimit.increaseButton:setEnabled(dust >= totalDustRequired and ForgeSystem.maxPlayerDust < ForgeSystem.maxDust)
-	conversionMenu.windowIncreaseDustLimit.increaseButton.locked:setVisible(not (dust >= totalDustRequired and ForgeSystem.maxPlayerDust < ForgeSystem.maxDust))
+	local canRaise = canUse and dust >= totalDustRequired and ForgeSystem.maxPlayerDust < ForgeSystem.maxDust
+	conversionMenu.windowIncreaseDustLimit.increaseButton:setEnabled(canRaise)
+	conversionMenu.windowIncreaseDustLimit.increaseButton.locked:setVisible(not canRaise)
 end
 
 function ForgeSystem.onForgeHistory(history)
