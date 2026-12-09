@@ -246,35 +246,29 @@ Panel
       @onMousePress: |
         self:setImageClip("0 66 128 66")
         self.item:setMarginBottom(4)
-        self.item:setMarginLeft(19)
-        self.itemRight:setMarginBottom(9)
-        self.itemRight:setMarginRight(7)
+        self.item:setMarginLeft(1)
 
       @onMouseRelease: |
         self:setImageClip("0 0 128 66")
         self.item:setMarginBottom(5)
-        self.item:setMarginLeft(18)
-        self.itemRight:setMarginBottom(10)
-        self.itemRight:setMarginRight(8)
+        self.item:setMarginLeft(0)
 
       @onHoverChange: |
         self:setImageClip("0 0 128 66")
         self.item:setMarginBottom(5)
-        self.item:setMarginLeft(18)
-        self.itemRight:setMarginBottom(10)
-        self.itemRight:setMarginRight(8)
+        self.item:setMarginLeft(0)
 
       UIItem
         id: item
         anchors.bottom: parent.bottom
-        anchors.left: parent.left
+        anchors.horizontalCenter: parent.horizontalCenter
         size: 65 50
         margin-bottom: 5
-        margin-left: 18
         virtual: true
         phantom: true
         draggable: false
         @onClick: modules.game_forge.sendForgeConverter(4)
+      // um dust so, centralizado: os dois sobrepostos mostravam o quadro de um por cima do outro
       UIItem
         id: itemRight
         anchors.bottom: parent.bottom
@@ -282,6 +276,7 @@ Panel
         size: 65 50
         margin-right: 8
         margin-bottom: 10
+        visible: false
         virtual: true
         phantom: true
         draggable: false

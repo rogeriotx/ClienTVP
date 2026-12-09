@@ -198,6 +198,7 @@ function ForgeSystem.updateFusion()
 		widget.item:setItem(itemPtr)
 		widget.item:setItemCount(fusion[3])
 		widget.itemPtr = itemPtr
+		if forgeShowTier then forgeShowTier(widget.item, fusion[2]) end -- old: marca de tier na lista
 
 		selectedItemFusionRadio:addWidget(widget)
 	end
@@ -278,6 +279,7 @@ local function ConfigureFusionConversionPanel(selectedWidget)
 		widget.item:setItem(itemPtr)
 		widget.item:setItemCount(showItemCount)
 		widget.itemPtr = itemPtr
+		if forgeShowTier then forgeShowTier(widget.item, fusion[2]) end -- old: marca de tier na lista
 
 		selectedItemFusionConvectionRadio:addWidget(widget)
 	end
@@ -706,6 +708,7 @@ function ForgeSystem.updateTransfer()
 			widget.item:setItemCount(fusion[3])
 			widget.itemPtr = itemPtr
 			widget.subItems = fusion[4]
+			if forgeShowTier then forgeShowTier(widget.item, fusion[2]) end -- old: marca de tier na lista
 
 			selectedItemFusionRadio:addWidget(widget)
 
