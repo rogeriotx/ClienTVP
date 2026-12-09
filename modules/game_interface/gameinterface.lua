@@ -853,8 +853,13 @@ function processMouseAction(menuPosition, mouseButton, autoWalkPos, lookThing, u
   local player = g_game.getLocalPlayer()
 
   --NPC TALK:
-  if npcTalkEnabled and creatureThing and creatureThing:isNpc() and mouseButton == MouseRightButton then
-    startNpcTalk(player, creatureThing)
+  -- O NPC pode vir em creatureThing (criatura do tile clicado) ou so em attackCreature (NPC andando:
+  -- a animacao o desenha fora do tile). Sem olhar os dois, o clique caia no controle classico,
+  -- que manda atacar o NPC, e o servidor respondia "You may not attack this creature."
+  local clickedNpc = (creatureThing and creatureThing:isNpc() and creatureThing)
+    or (attackCreature and attackCreature:isNpc() and attackCreature)
+  if npcTalkEnabled and clickedNpc and mouseButton == MouseRightButton then
+    startNpcTalk(player, clickedNpc)
     return true
   end
 
