@@ -28,6 +28,7 @@
 #include "game.h"
 #include "map.h"
 #include "spritemanager.h"
+#include "hdscaler.h"
 #include "minimap.h"
 #include "healthbars.h"
 #include <framework/core/configmanager.h>
@@ -48,6 +49,7 @@ void Client::init(std::vector<std::string>& args)
 
 void Client::terminate()
 {
+    hdscaler::shutdown(); // para a ampliacao HD em segundo plano antes de soltar as texturas
     g_creatures.terminate();
     g_game.terminate();
     g_map.terminate();

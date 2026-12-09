@@ -22,12 +22,14 @@
 
 #include "thingtype.h"
 #include "spritemanager.h"
+#include "hdscaler.h"
 #include "game.h"
 #include "lightview.h"
 
 #include <framework/graphics/graphics.h>
 #include <framework/graphics/texture.h>
 #include <framework/graphics/image.h>
+#include <framework/core/eventdispatcher.h>
 #include <framework/graphics/texturemanager.h>
 #include <framework/graphics/framebuffermanager.h>
 #include <framework/graphics/shadermanager.h>
@@ -503,6 +505,7 @@ void ThingType::unserializeOtml(const OTMLNodePtr& node)
 
 void ThingType::unload()
 {
+    ++m_textureGeneration;
     m_textures.clear();
     m_texturesFramesRects.clear();
     m_texturesFramesOriginRects.clear();
@@ -736,6 +739,11 @@ const TexturePtr& ThingType::getTexture(int animationPhase)
         if(animationPhase == 0 && !m_customImage.empty())
             useCustomImage = true;
 
+        // HD sem .cwm: monta o objeto com as sprites 32x32 e amplia cada quadro INTEIRO com xBRZ
+        // (como o hd_pipeline fazia), para nao aparecer emenda entre os tiles de outfits/itens grandes
+        bool hd = g_sprites.isHdMod() && !useCustomImage && spriteSize > g_sprites.baseSpriteSize();
+        int buildSize = hd ? g_sprites.baseSpriteSize() : spriteSize;
+
         // we don't need layers in common items, they will be pre-drawn
         int textureLayers = 1;
         int numLayers = m_layers;
@@ -752,11 +760,20 @@ const TexturePtr& ThingType::getTexture(int animationPhase)
         if(useCustomImage)
             fullImage = Image::load(m_customImage);
         else
-            fullImage = ImagePtr(new Image(textureSize * spriteSize));
+            fullImage = ImagePtr(new Image(textureSize * buildSize));
 
         m_texturesFramesRects[animationPhase].resize(indexSize);
         m_texturesFramesOriginRects[animationPhase].resize(indexSize);
         m_texturesFramesOffsets[animationPhase].resize(indexSize);
+
+        auto frameCell = [&](int frameIndex) {
+            return Point(frameIndex % (textureSize.width() / m_size.width()) * m_size.width(),
+                         frameIndex / (textureSize.width() / m_size.width()) * m_size.height());
+        };
+
+        FrameList frames;
+        frames.reserve(indexSize);
+        std::vector<bool> seen(indexSize, false);
 
         for(int z = 0; z < m_numPatternZ; ++z) {
             for(int y = 0; y < m_numPatternY; ++y) {
@@ -764,48 +781,102 @@ const TexturePtr& ThingType::getTexture(int animationPhase)
                     for(int l = 0; l < numLayers; ++l) {
                         bool spriteMask = (m_category == ThingCategoryCreature && l > 0);
                         int frameIndex = getTextureIndex(l % textureLayers, x, y, z);
-                        Point framePos = Point(frameIndex % (textureSize.width() / m_size.width()) * m_size.width(),
-                                               frameIndex / (textureSize.width() / m_size.width()) * m_size.height()) * spriteSize;
+                        Point framePos = frameCell(frameIndex) * buildSize;
 
                         if (!useCustomImage) {
                             for (int h = 0; h < m_size.height(); ++h) {
                                 for (int w = 0; w < m_size.width(); ++w) {
                                     uint spriteIndex = getSpriteIndex(w, h, spriteMask ? 1 : l, x, y, z, animationPhase);
-                                    ImagePtr spriteImage = g_sprites.getSpriteImage(m_spritesIndex[spriteIndex]);
+                                    ImagePtr spriteImage = hd ? g_sprites.getSpriteImageBase(m_spritesIndex[spriteIndex])
+                                                              : g_sprites.getSpriteImage(m_spritesIndex[spriteIndex]);
                                     if (!spriteImage) {
                                         continue;
                                     }
                                     Point spritePos = Point(m_size.width() - w - 1,
-                                                            m_size.height() - h - 1) * spriteSize;
+                                                            m_size.height() - h - 1) * buildSize;
                                     fullImage->blit(framePos + spritePos, spriteImage);
                                 }
                             }
                         }
 
-                        Rect drawRect(framePos + Point(m_size.width(), m_size.height()) * spriteSize - Point(1,1), framePos);
-                        for(int x = framePos.x; x < framePos.x + m_size.width() * spriteSize; ++x) {
-                            for(int y = framePos.y; y < framePos.y + m_size.height() * spriteSize; ++y) {
-                                uint8 *p = fullImage->getPixel(x,y);
-                                if(p[3] != 0x00) {
-                                    drawRect.setTop   (std::min<int>(y, (int)drawRect.top()));
-                                    drawRect.setLeft  (std::min<int>(x, (int)drawRect.left()));
-                                    drawRect.setBottom(std::max<int>(y, (int)drawRect.bottom()));
-                                    drawRect.setRight (std::max<int>(x, (int)drawRect.right()));
-                                }
-                            }
+                        if (frameIndex >= 0 && frameIndex < indexSize && !seen[frameIndex]) {
+                            seen[frameIndex] = true;
+                            frames.emplace_back(frameIndex, spriteMask);
                         }
-
-                        m_texturesFramesRects[animationPhase][frameIndex] = drawRect;
-                        m_texturesFramesOriginRects[animationPhase][frameIndex] = Rect(framePos, Size(m_size.width(), m_size.height()) * spriteSize);// *0.5;
-                        m_texturesFramesOffsets[animationPhase][frameIndex] = (drawRect.topLeft() - framePos);
                     }
                 }
             }
         }
+
+        if (hd) {
+            // 1) ja desenha com a ampliacao sem filtro (instantanea)
+            // 2) o xBRZ roda em outra thread e troca a textura quando terminar (sem travar o jogo)
+            int scale = spriteSize / buildSize;
+            ImagePtr baseImage = fullImage;
+            ImagePtr quickImage(new Image(textureSize * spriteSize));
+            for (auto& frame : frames) {
+                Point framePos = frameCell(frame.first) * buildSize;
+                hdscaler::nearestRegion(baseImage, Rect(framePos, m_size * buildSize), quickImage, framePos * scale, scale);
+            }
+            fullImage = quickImage;
+
+            // o job so usa copias (imagem 32x32 montada aqui e que ninguem mais altera, lista de quadros)
+            ThingTypePtr self(this);
+            uint32 generation = m_textureGeneration;
+            Size frameSize = m_size * buildSize;
+            Size bigSize = textureSize * spriteSize;
+            int columns = textureSize.width() / m_size.width();
+            Size cellSize = m_size;
+            hdscaler::submit([self, generation, animationPhase, baseImage, frames, frameSize, bigSize, columns, cellSize, buildSize, scale, textureSize, spriteSize] {
+                ImagePtr hdImage(new Image(bigSize));
+                for (auto& frame : frames) {
+                    Point framePos = Point(frame.first % columns * cellSize.width(), frame.first / columns * cellSize.height()) * buildSize;
+                    hdscaler::scaleRegion(baseImage, Rect(framePos, frameSize), hdImage, framePos * scale, frame.second, scale);
+                }
+                g_dispatcher.addEvent([self, generation, animationPhase, hdImage, frames, textureSize, spriteSize] {
+                    ThingType* thing = self.get();
+                    // descartada (60 s sem uso), HD desligado ou escala trocada enquanto o xBRZ rodava
+                    if (thing->m_textureGeneration != generation || g_sprites.spriteSize() != spriteSize)
+                        return;
+                    if (animationPhase >= (int)thing->m_textures.size() || !thing->m_textures[animationPhase])
+                        return;
+                    thing->setupFrameRects(animationPhase, hdImage, frames, textureSize, spriteSize);
+                    thing->m_textures[animationPhase] = TexturePtr(new Texture(hdImage, true, false, true));
+                });
+            });
+        }
+
+        setupFrameRects(animationPhase, fullImage, frames, textureSize, spriteSize);
         animationPhaseTexture = TexturePtr(new Texture(fullImage, true, false, true));
         m_loaded = true;
     }
     return animationPhaseTexture;
+}
+
+void ThingType::setupFrameRects(int animationPhase, const ImagePtr& image, const FrameList& frames, const Size& textureSize, int spriteSize)
+{
+    int columns = textureSize.width() / m_size.width();
+    for (auto& frame : frames) {
+        int frameIndex = frame.first;
+        Point framePos = Point(frameIndex % columns * m_size.width(), frameIndex / columns * m_size.height()) * spriteSize;
+
+        Rect drawRect(framePos + Point(m_size.width(), m_size.height()) * spriteSize - Point(1,1), framePos);
+        for(int x = framePos.x; x < framePos.x + m_size.width() * spriteSize; ++x) {
+            for(int y = framePos.y; y < framePos.y + m_size.height() * spriteSize; ++y) {
+                uint8 *p = image->getPixel(x,y);
+                if(p[3] != 0x00) {
+                    drawRect.setTop   (std::min<int>(y, (int)drawRect.top()));
+                    drawRect.setLeft  (std::min<int>(x, (int)drawRect.left()));
+                    drawRect.setBottom(std::max<int>(y, (int)drawRect.bottom()));
+                    drawRect.setRight (std::max<int>(x, (int)drawRect.right()));
+                }
+            }
+        }
+
+        m_texturesFramesRects[animationPhase][frameIndex] = drawRect;
+        m_texturesFramesOriginRects[animationPhase][frameIndex] = Rect(framePos, Size(m_size.width(), m_size.height()) * spriteSize);// *0.5;
+        m_texturesFramesOffsets[animationPhase][frameIndex] = (drawRect.topLeft() - framePos);
+    }
 }
 
 Size ThingType::getBestTextureDimension(int w, int h, int count)

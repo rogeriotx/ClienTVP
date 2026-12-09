@@ -114,6 +114,8 @@ void Client::registerLuaFunctions()
     g_lua.bindSingletonFunction("g_sprites", "getSprSignature", &SpriteManager::getSignature, &g_sprites);
     g_lua.bindSingletonFunction("g_sprites", "getSpritesCount", &SpriteManager::getSpritesCount, &g_sprites);
     g_lua.bindSingletonFunction("g_sprites", "setHDMode", &SpriteManager::setHDMode, &g_sprites);
+    g_lua.bindSingletonFunction("g_sprites", "setHDScale", &SpriteManager::setHDScale, &g_sprites);
+    g_lua.bindSingletonFunction("g_sprites", "getHDScale", &SpriteManager::getHDScale, &g_sprites);
     g_lua.bindSingletonFunction("g_sprites", "getOffsetFactor", &SpriteManager::getOffsetFactor, &g_sprites);
     g_lua.bindSingletonFunction("g_sprites", "isHdMod", &SpriteManager::isHdMod, &g_sprites);
     g_lua.bindSingletonFunction("g_sprites", "isHDAvailable", &SpriteManager::isHDAvailable, &g_sprites);
