@@ -16,7 +16,7 @@ local EXPBONUS_OPCODE = 114
 -- submenu do ExpBonus (fonte de cada bonus): clique em ExpBonus abre/fecha
 local expBonusDetails
 local HEIGHT_COLLAPSED = 177      -- altura da janela (analyserexp.otui)
-local DETAILS_HEIGHT = 96         -- painel expBonusDetails (94) + margin-top (2)
+local DETAILS_HEIGHT = 112        -- painel expBonusDetails (110) + margin-top (2)
 local DETAILS_SETTING = 'analyserexp_bonusDetails'
 
 local expSpeedEvent, expSessionEvent
@@ -153,6 +153,7 @@ local BONUS_ROWS = {
   { id = 'bonusClan',    field = 'clan' },
   { id = 'bonusRing',    field = 'ring' },
   { id = 'bonusRarity',  field = 'rarity' },
+  { id = 'bonusCast',    field = 'cast' },
 }
 
 function toggleExpBonusDetails()
