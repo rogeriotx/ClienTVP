@@ -132,6 +132,62 @@ function setSkillTooltip(id, value)
   widget:setTooltip(value)
 end
 
+-- XP Gain Rate (linha do OTClient nativo). O protocolo 8.00 nao manda a taxa: vem do bonus de experiencia
+-- que o servidor envia no opcode 114 (data/lib/custom/exp_bonus.lua), recebido pelo game_analyserexp e
+-- repassado aqui. Taxa = 100% + bonus (stamina, potion, santuario, ring, rarity, cast, codex); o stage do
+-- level e a rate do servidor e fica so no tooltip, como no Exp Analyzer.
+local xpGainData = nil
+
+local function xpFormat(value)
+  local text = string.format('%.2f', tonumber(value) or 0):gsub('0+$', ''):gsub('%.$', '')
+  return text == '-0' and '0' or text
+end
+
+local function xpSigned(value)
+  value = tonumber(value) or 0
+  return (value > 0 and '+' or '') .. xpFormat(value) .. '%'
+end
+
+function setXpGainRate(data)
+  xpGainData = data
+  if not skillsWindow then return end
+  local skill = skillsWindow:recursiveGetChildById('xpGainRate')
+  if not skill then return end
+
+  if not data then
+    setSkillValue('xpGainRate', '-')
+    setSkillColor('xpGainRate', '#AFAFAF')
+    setSkillTooltip('xpGainRate', tr('XP Gain Rate: aguardando o servidor.'))
+    return
+  end
+
+  local rate = 100 + (tonumber(data.total) or 0)
+  setSkillValue('xpGainRate', xpFormat(rate) .. '%')
+  if rate > 100 then
+    setSkillColor('xpGainRate', '#00DC50')
+  elseif rate < 100 then
+    setSkillColor('xpGainRate', '#E05050')
+  else
+    setSkillColor('xpGainRate', '#AFAFAF')
+  end
+
+  local lines = {
+    string.format('Sua taxa de ganho de XP: %s%%', xpFormat(rate)),
+    '',
+    'Base: 100%',
+    'Stamina: ' .. xpSigned(data.stamina),
+    'Exp Potion: ' .. xpSigned(data.potion),
+    'Sanctuary: ' .. xpSigned(data.clan),
+    'Ring: ' .. xpSigned(data.ring),
+    'Rarity: ' .. xpSigned(data.rarity),
+    'Cast: ' .. xpSigned(data.cast),
+    'Codex: ' .. xpSigned(data.codex),
+    '',
+    'Stage do level (rate do servidor): x' .. tostring(data.stage or 1),
+  }
+  setSkillTooltip('xpGainRate', table.concat(lines, '\n'))
+end
+
 function setSkillPercent(id, percent, tooltip, color)
   local skill = skillsWindow:recursiveGetChildById(id)
   local widget = skill:getChildById('percent')
@@ -294,6 +350,7 @@ function refresh()
   -- onOfflineTrainingChange(player, player:getOfflineTrainingTime())
   onRegenerationChange(player, player:getRegenerationTime())
   onSpeedChange(player, player:getSpeed())
+  setXpGainRate(xpGainData)
 
   local hasAdditionalSkills = g_game.getFeature(GameAdditionalSkills)
   for i = Skill.Fist, Skill.ManaLeechAmount do

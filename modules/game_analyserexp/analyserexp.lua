@@ -16,7 +16,7 @@ local EXPBONUS_OPCODE = 114
 -- submenu do ExpBonus (fonte de cada bonus): clique em ExpBonus abre/fecha
 local expBonusDetails
 local HEIGHT_COLLAPSED = 177      -- altura da janela (analyserexp.otui)
-local DETAILS_HEIGHT = 112        -- painel expBonusDetails (110) + margin-top (2)
+local DETAILS_HEIGHT = 128        -- painel expBonusDetails (126) + margin-top (2)
 local DETAILS_SETTING = 'analyserexp_bonusDetails'
 
 local expSpeedEvent, expSessionEvent
@@ -128,12 +128,18 @@ function onExpBonusOpcode(protocol, code, buffer)
   setExpBonus(payload.data)
 end
 
+-- ate 2 casas (o Codex da valores como 0,2%), sem zeros sobrando: 1.50 -> 1.5, 2.00 -> 2
+local function formatPercent(value)
+  local text = string.format('%.2f', value):gsub('0+$', ''):gsub('%.$', '')
+  return text == '-0' and '0' or text
+end
+
 local function signedPercent(value)
   value = tonumber(value) or 0
   if value > 0 then
-    return '+' .. value .. '%'
+    return '+' .. formatPercent(value) .. '%'
   end
-  return value .. '%'
+  return formatPercent(value) .. '%'
 end
 
 local function percentColor(value)
@@ -154,6 +160,7 @@ local BONUS_ROWS = {
   { id = 'bonusRing',    field = 'ring' },
   { id = 'bonusRarity',  field = 'rarity' },
   { id = 'bonusCast',    field = 'cast' },
+  { id = 'bonusCodex',   field = 'codex' },
 }
 
 function toggleExpBonusDetails()
@@ -177,6 +184,10 @@ function setExpBonusDetailsVisible(visible)
 end
 
 function setExpBonus(data)
+  -- XP Gain Rate da janela de skills usa o mesmo dado (o opcode 114 so pode ter um dono)
+  if modules.game_skills and modules.game_skills.setXpGainRate then
+    modules.game_skills.setXpGainRate(data)
+  end
   if not lblExpBonus then return end
   local value = lblExpBonus:getChildById('value')
 

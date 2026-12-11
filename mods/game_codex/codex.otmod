@@ -1,0 +1,10 @@
+Module
+  name: game_codex
+  description: Codex (colecao estilo MIR4) via extended opcode 150
+  author: pbOT
+  website: None
+  sandboxed: true
+  autoload: true
+  scripts: [ codex ]
+  @onLoad: init()
+  @onUnload: terminate()

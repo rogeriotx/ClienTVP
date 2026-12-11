@@ -98,7 +98,7 @@ ExpPanel < UIWidget
     anchors.left: parent.left
     anchors.right: parent.right
     margin-top: 2
-    height: 110
+    height: 126
     layout:
       type: verticalBox
       spacing: 2
@@ -126,6 +126,10 @@ ExpPanel < UIWidget
     BonusRow
       id: bonusCast
       !text: tr('Cast')
+
+    BonusRow
+      id: bonusCodex
+      !text: tr('Codex')
 
     BonusRow
       id: bonusStage
