@@ -40,6 +40,8 @@ codexWindow = nil
 codexButton = nil
 
 local defsRetryEvent = nil -- nova tentativa de pedir as definicoes (refresh)
+local PREFETCH_DELAY_MS = 3000 -- pre-carga: pede as definicoes logo depois do login, com a janela fechada
+local prefetchEvent = nil
 local defs = nil          -- { stats = {{key, label, suffix, scale, group}}, entries = {...}, sources = {[clientId] = texto} }
 local entriesById = {}
 local categories = {}     -- ordem do menu (sem Favorite)
@@ -653,7 +655,36 @@ end
 
 -- ------------------------------------------------------------------ servidor
 
+-- formato compacto do servidor (v = 2, ver buildDefsText em codex.lua do servidor) -> estrutura de sempre:
+-- entries = {{id, categoria, raridade, dificuldade, linha, reqs, rewards, scope, duracao, nome}}
+local function expandDefs(data)
+  if data.v ~= 2 then
+    return data
+  end
+  local cats = data.categories or {}
+  local items = data.items or {}
+  local entries = {}
+  for _, e in ipairs(data.entries or {}) do
+    local category = cats[e[2]] or tostring(e[2])
+    local reqs = {}
+    for _, r in ipairs(e[6] or {}) do
+      local info = items[tostring(r[2])] or {}
+      reqs[#reqs + 1] = { r[1], r[2], r[3], info[1] or '', info[2] or 0 }
+    end
+    local name = e[10]
+    if type(name) ~= 'string' or name == '' then
+      name = string.format('%s %d', category, e[1] % 100)
+    end
+    entries[#entries + 1] = {
+      id = e[1], category = category, rarity = e[3] or 0, difficulty = e[4] or 0, row = e[5] or 0,
+      reqs = reqs, rewards = e[7] or {}, scope = e[8] or 0, duration = e[9] or 0, name = name,
+    }
+  end
+  return { stats = data.stats, entries = entries, sources = data.sources, categories = cats }
+end
+
 local function onDefs(data)
+  data = expandDefs(data)
   defs = { stats = data.stats or {}, entries = data.entries or {}, sources = data.sources or {} }
   if defsRetryEvent then
     removeEvent(defsRetryEvent)
@@ -880,6 +911,14 @@ end
 
 local function onGameStart()
   defs = nil
+  -- pre-carga: a lista (~77 KB, em partes) chega em segundo plano e a janela abre na hora
+  if prefetchEvent then removeEvent(prefetchEvent) end
+  prefetchEvent = scheduleEvent(function()
+    prefetchEvent = nil
+    if g_game.isOnline() and not defs then
+      sendServer({ action = 'open', force = true })
+    end
+  end, PREFETCH_DELAY_MS)
   unlockedRows = 99
   maxRows = 7
   progress = {}
@@ -897,6 +936,10 @@ end
 local function onGameEnd()
   stopReadyRefresh()
   stopDefsRetry()
+  if prefetchEvent then
+    removeEvent(prefetchEvent)
+    prefetchEvent = nil
+  end
   hide()
   setBlocks({})
 end
@@ -933,6 +976,10 @@ end
 function terminate()
   stopTimer()
   stopDefsRetry()
+  if prefetchEvent then
+    removeEvent(prefetchEvent)
+    prefetchEvent = nil
+  end
   stopReadyRefresh()
   if searchEvent then
     removeEvent(searchEvent)
