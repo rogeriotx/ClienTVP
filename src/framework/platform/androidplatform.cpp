@@ -121,6 +121,10 @@ double Platform::getMemoryUsage()
     return 0;
 }
 
+void Platform::trimWorkingSet()
+{
+}
+
 std::string Platform::getOSName()
 {
     return "android";

@@ -16,6 +16,17 @@ TextAndV < UIWidget
   text-align: left
   text-offset: 2 0
 
+// linha do submenu do ExpBonus (dentro de layout verticalBox: sem anchors)
+BonusRow < UIWidget
+  height: 14
+  text-align: left
+  text-offset: 14 0
+  color: #8F8F8F
+
+  TandValue
+    text: 0%
+    color: #AFAFAF
+
 ExpPanel < UIWidget
   id: expPanel
   padding: 3 5
@@ -70,9 +81,63 @@ ExpPanel < UIWidget
     TandValue
       color: #C67D7F
 
+  TextAndV
+    id: lblExpBonus
+    text: ExpBonus
+    color: #AFAFAF
+    @onClick: modules.game_analyserexp.toggleExpBonusDetails()
+
+    TandValue
+      color: #F0C850
+      phantom: true
+
+  // submenu: fonte de cada bonus (clique em ExpBonus abre/fecha)
+  Panel
+    id: expBonusDetails
+    anchors.top: prev.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    margin-top: 2
+    height: 126
+    layout:
+      type: verticalBox
+      spacing: 2
+
+    BonusRow
+      id: bonusStamina
+      !text: tr('Stamina')
+
+    BonusRow
+      id: bonusPotion
+      !text: tr('Exp Potion')
+
+    BonusRow
+      id: bonusClan
+      !text: tr('Sanctuary')
+
+    BonusRow
+      id: bonusRing
+      !text: tr('Ring')
+
+    BonusRow
+      id: bonusRarity
+      !text: tr('Rarity')
+
+    BonusRow
+      id: bonusCast
+      !text: tr('Cast')
+
+    BonusRow
+      id: bonusCodex
+      !text: tr('Codex')
+
+    BonusRow
+      id: bonusStage
+      !text: tr('Stage (level)')
+
 MiniWindow
   id: analyserExp
-  height: 156
+  height: 177
   text: Exp Analyzer
   color: #8F8F8F
   &save: true

@@ -45,6 +45,7 @@ function updateFeatures(version)
     g_game.enableFeature(GameForceAllowItemHotkeys) -- local
     g_game.enableFeature(GameSpritesU32)            -- things/800/Tibia.otfi: extended = true
     g_game.enableFeature(GameNewWalking)
+    g_game.enableFeature(GameClientPing)            -- servidor responde 0x1D (sendPingBack); mostra a latencia
     
     -- render/local only (TVP engine)
     g_game.enableFeature(GameDontMergeAnimatedText)
@@ -65,7 +66,7 @@ function updateFeatures(version)
     -- NAO habilitar com este servidor (quebram o protocolo):
     -- GameAnimatedTextCustomFont, GameWingsAndAura, GameWingOffset, GameDrawAuraOnTop,
     -- GameOutfitShaders, GameItemCustomAttributes, GameCreatureStarIcon,
-    -- GameSpritesAlphaChannel (things/800/Tibia.otfi: transparency = false), GameClientPing
+    -- GameSpritesAlphaChannel (things/800/Tibia.otfi: transparency = false)
 
     -- GameNewWalking: NAO ligar aqui. O servidor liga via pacote 0x43 (sendFeatures) quando
     -- detecta o OTCv8 no login; ligar estatico quebra servidores sem suporte.

@@ -23,6 +23,7 @@
 #include "spritemanager.h"
 #include "game.h"
 #include "map.h"
+#include "hdscaler.h"
 #include <framework/core/resourcemanager.h>
 #include <framework/core/filestream.h>
 #include <framework/graphics/image.h>
@@ -30,8 +31,12 @@
 #include <framework/util/crypt.h>
 #include <framework/util/pngunpacker.h>
 #include <framework/core/configmanager.h>
+#include <framework/core/graphicalapplication.h>
+#include <framework/core/eventdispatcher.h>
+#include <framework/platform/platform.h>
 #include <client/const.h>
 
+#include <algorithm>
 #include <filesystem>
 
 SpriteManager g_sprites;
@@ -39,7 +44,6 @@ SpriteManager g_sprites;
 SpriteManager::SpriteManager()
 {
     m_spritesCountCasual = 0;
-    m_spritesCountCwm = 0;
     m_signature = 0;
 	g_game.enableFeature(Otc::GameSpritesAlphaChannel);
     g_game.enableFeature(Otc::GameSpritesU32);
@@ -63,47 +67,36 @@ void SpriteManager::terminate()
 bool SpriteManager::loadSpr(std::string file)
 {
     m_spritesCountCasual = 0;
-    m_spritesCountCwm = 0;
     m_signature = 0;
     m_loaded = false;
     m_sprites.clear();
+    m_hdAvailable = false;
+    m_hdError.clear();
 
-        m_cachedData.clear();
-
-    bool isCwmLoaded = true;
-    bool isSprLoaded = false;
-
-    std::filesystem::path spritesPath(PATH_SPRITES);
-    std::string basePath = spritesPath.parent_path().string();
-    auto list = g_resources.listDirectoryFiles(basePath);
-
-    /* Cwm can be split into several smaller cwm's - reduce ram usage during startup */
-    for (const std::string& file : list) {
-        if (stdext::ends_with(file, "cwm") || stdext::ends_with(file, "cwm.enc")) {
-            std::string currPath = basePath + "/" + file;
-            auto cwmFile = g_resources.guessFilePath(currPath, "cwm");
-            if (g_resources.fileExists(cwmFile)) {
-                if (loadCwmSpr(cwmFile) == false) {
-                    isCwmLoaded = false;
-                    break;
-                }
-            }
-        }
-    }
-
+    // O HD nao usa mais os Tibia*.cwm (eles ocupavam ~350 MB de RAM o tempo todo):
+    // cada objeto e ampliado com xBRZ quando a textura dele e montada (ThingType::getTexture)
+    // e a textura e descartada pelo ThingTypeManager::check depois de 60 s sem uso.
     auto sprFile = g_resources.guessFilePath(file, "spr");
-    if (g_resources.fileExists(sprFile)) {
-        isSprLoaded = loadCasualSpr(sprFile);
+    bool isSprLoaded = g_resources.fileExists(sprFile) && loadCasualSpr(sprFile);
+    if (!isSprLoaded) {
+        g_logger.fatal("Unable to load Tibia.spr!");
     }
 
-    bool ret = (isCwmLoaded && isSprLoaded);
-    if (!ret) {
-        g_logger.fatal("Unable to load Tibia.spr and/or Tibia.cwm!");
+    std::string hdScaleStr = g_configs.getSettings()->getValue("hdScale");
+    int factor = DEFAULT_HD_FACTOR;
+    if (!hdScaleStr.empty()) {
+        try { factor = std::stoi(hdScaleStr); } catch (...) {}
     }
+    m_hdFactor = std::clamp(factor, hdscaler::MIN_FACTOR, hdscaler::MAX_FACTOR);
+    m_spriteSizeHd = m_spriteSizeCasual * m_hdFactor;
+    m_hdAvailable = true;
+    g_logger.info(stdext::format("HD graphics: gerado na hora com xBRZ %dx (%dx%d), sem .cwm", m_hdFactor, m_spriteSizeHd, m_spriteSizeHd));
 
+    // m_hdRequested: a opcao pode ter chamado setHDMode(true) antes do .spr terminar de carregar
     std::string hdModStr = g_configs.getSettings()->getValue("enableHDMode");
-    if ((hdModStr == "true" || hdModStr == "1") && m_spritesCountCwm > 0 && m_spriteSizeCwm > 0) {
-        m_isHdMod = true; // HD apenas se existir Tibia*.cwm carregado (things/800 nao tem)
+    if ((hdModStr == "true" || hdModStr == "1" || m_hdRequested) && m_hdAvailable) {
+        m_isHdMod = true;
+        g_app.setMapMipmaps(true);
     }
 	m_loaded = true;
     return false;
@@ -343,11 +336,9 @@ void SpriteManager::dumpSprites(std::string dir)
 void SpriteManager::unload()
 {
     m_spritesCountCasual = 0;
-    m_spritesCountCwm = 0;
     m_signature = 0;
     m_spritesFile = nullptr;
     m_sprites.clear();
-	m_cachedData.clear();
 }
 
 ImagePtr SpriteManager::getSpriteImage(int id)
@@ -363,7 +354,7 @@ ImagePtr SpriteManager::getSpriteImage(int id)
 int SpriteManager::spriteSize() const
 {
     if (m_isHdMod) {
-        return m_spriteSizeCwm;
+        return m_spriteSizeHd;
     }
     else {
         return m_spriteSizeCasual;
@@ -372,12 +363,34 @@ int SpriteManager::spriteSize() const
 
 void SpriteManager::setHDMode(bool value)
 {
-    if (value && (m_spritesCountCwm <= 0 || m_spriteSizeCwm <= 0))
-        value = false; // sem .cwm -> evita spriteSize() == 0 (divisao por zero)
+    m_hdRequested = value;
+    if (!m_loaded)
+        return; // ainda carregando: loadSpr aplica m_hdRequested no fim
+    if (value && !m_hdAvailable)
+        value = false;
     if (m_isHdMod != value) {
         m_isHdMod = value;
+        g_app.setMapMipmaps(value);
         g_things.refreshTextures();
         g_map.refreshDimension();
+        // as texturas do modo anterior foram soltas: devolve ao Windows as paginas que sobraram
+        g_dispatcher.scheduleEvent([] { g_platform.trimWorkingSet(); }, 5000);
+    }
+}
+
+void SpriteManager::setHDScale(int factor)
+{
+    factor = std::clamp(factor, hdscaler::MIN_FACTOR, hdscaler::MAX_FACTOR);
+    g_configs.getSettings()->setValue("hdScale", std::to_string(factor));
+    if (!m_loaded || factor == m_hdFactor)
+        return;
+    m_hdFactor = factor;
+    m_spriteSizeHd = m_spriteSizeCasual * factor;
+    g_logger.info(stdext::format("HD graphics: escala trocada para %dx (%dx%d)", factor, m_spriteSizeHd, m_spriteSizeHd));
+    if (m_isHdMod) {
+        g_things.refreshTextures();
+        g_map.refreshDimension();
+        g_dispatcher.scheduleEvent([] { g_platform.trimWorkingSet(); }, 5000);
     }
 }
 
@@ -413,39 +426,6 @@ bool SpriteManager::loadCasualSpr(std::string file)
         g_logger.error(stdext::format("Failed to load sprites from '%s': %s", file, e.what()));
         return false;
     }
-}
-
-bool SpriteManager::loadCwmSpr(std::string file)
-{
-    try {
-        auto inFilePath = g_resources.guessFilePath(file, "cwm");
-        auto spritesFile = g_resources.openFile(inFilePath, g_game.getFeature(Otc::GameDontCacheFiles));
-
-        uint8_t version = spritesFile->getU8();
-        if (version != 0x01) {
-            g_logger.error(stdext::format("Invalid CWM file version - %s", file));
-            return false;
-        }
-
-        m_spriteSizeCwm = spritesFile->getU16();
-        auto cachedData = std::move(PngUnpacker::unpack(spritesFile));
-        m_spritesCountCwm += cachedData.size();
-
-        m_cachedData.insert(std::make_move_iterator(cachedData.begin()), std::make_move_iterator(cachedData.end()));
-
-        if (m_spritesCountCwm == 0) {
-            g_logger.error(stdext::format("Failed to load sprites from '%s' - no sprites", file));
-            return false;
-        }
-
-        return true;
-    }
-    catch (stdext::exception& e) {
-        g_logger.error(stdext::format("Failed to load sprites from '%s': %s", file, e.what()));
-        return false;
-    }
-
-    return false;
 }
 
 ImagePtr SpriteManager::getSpriteImageCasual(int id)
@@ -560,16 +540,9 @@ ImagePtr SpriteManager::getSpriteImageCasual(int id)
 
 ImagePtr SpriteManager::getSpriteImageHd(int id)
 {
+    // sprite solta (UISprite, exportacao): amplia so ela. O mapa nao passa por aqui:
+    // o ThingType amplia o objeto inteiro para nao marcar a emenda entre os tiles.
     if (id == 0 || !m_loaded)
         return nullptr;
-
-    if (m_cachedData.find(id) == m_cachedData.end())
-    {
-        return nullptr;
-    }
-
-    try {
-        return Image::loadPNG(m_cachedData[id].data(), m_cachedData[id].size());
-    } catch (...) {}
-    return nullptr;
+    return hdscaler::scaleImage(getSpriteImageCasual(id), m_hdFactor);
 }

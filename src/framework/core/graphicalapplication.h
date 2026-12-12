@@ -62,6 +62,9 @@ public:
     void scaleDown();
     void scale(float value);
     void setSmooth(bool value);
+    // HD: o mapa e desenhado em 64px por tile e reduzido para a tela; com mipmaps (e filtro
+    // linear forcado) a reducao fica suave, sem serrilhado nem pontos pretos.
+    void setMapMipmaps(bool value);
 
     void doMapScreenshot(std::string fileName);
 
@@ -77,6 +80,8 @@ private:
     stdext::boolean<false> m_onInputEvent;
     stdext::boolean<false> m_mustRepaint;
     FrameBufferPtr m_framebuffer, m_mapFramebuffer;
+    std::atomic_bool m_mapSmooth = true;   // opcao "antialiasing" do jogador
+    std::atomic_bool m_mapMipmaps = false; // ligado pelo modo HD
     FrameCounter m_graphicsFrames;
     FrameCounter m_processingFrames;
     stdext::timer m_windowPollTimer;

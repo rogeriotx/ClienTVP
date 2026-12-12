@@ -27,3 +27,19 @@ data/things/--772/
 Tool/log.txt
 data/images/game/states_tvp772/
 *_tvp772.png
+
+# HD (gerado por Tool/hd_pipeline.py; grande demais para o git)
+data/things/*/*.cwm
+data/things/*/*.cwm.enc
+hd/
+# backups e copias locais de sprites
+data/things/800/BACKUPS/
+data/things/800/bak */
+data/things/800 - Copia/
+*.bak-*
+# ferramentas/temporarios
+__pycache__/
+.claude/
+Tool/ScalerTest_1.2/
+Tool/xbrz_dll/xbrz.dll
+-otclient_gl.exe

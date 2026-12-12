@@ -283,7 +283,7 @@ function UIItem:onHoverChange(hovered)
   UIWidget.onHoverChange(self, hovered)
 
   local item = self:getItem()
-  if tt and item and hovered then
+  if tt and item and hovered and modules.client_options.getOption('advancedTooltip') then
     tt.create(self:getPosition(), item, self:isVirtual() or not self:isDraggable())
   end
     

@@ -2,7 +2,7 @@ Panel
   id: creatureBar
   anchors.top: parent.top
   anchors.horizontalCenter: parent.horizontalCenter
-  margin-top: 75
+  margin-top: 10
   size: 380 75
   phantom: true
 

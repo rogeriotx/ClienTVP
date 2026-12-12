@@ -1,0 +1,370 @@
+// cadeado de item bloqueado para o Codex (filho do UIItem, canto superior esquerdo)
+CodexLock < UIWidget
+  size: 9 9
+  anchors.top: parent.top
+  anchors.left: parent.left
+  margin-top: 1
+  margin-left: 1
+  // cadeado proprio 9x9 (o /images/game/actionbar/locked e 8x12, alto e estreito)
+  image-source: /mods/game_codex/images/lock
+  phantom: true
+  focusable: false
+
+CodexTitle < Label
+  height: 18
+  font: verdana-11px-rounded
+  color: #d4b05a
+  text-align: center
+  text-auto-resize: false
+
+// linha da lista de categorias (esquerda)
+CodexCategoryRow < UIWidget
+  height: 22
+  focusable: true
+  background-color: alpha
+  $focus:
+    background-color: #ffffff22
+  $hover !focus:
+    background-color: #ffffff11
+
+  UIWidget
+    id: star
+    size: 9 10
+    anchors.left: parent.left
+    anchors.verticalCenter: parent.verticalCenter
+    margin-left: 5
+    image-source: /images/game/prey/prey_star
+    phantom: true
+    visible: false
+
+  Label
+    id: name
+    anchors.left: parent.left
+    anchors.right: count.left
+    anchors.verticalCenter: parent.verticalCenter
+    margin-left: 19
+    font: verdana-11px-rounded
+    text-auto-resize: false
+    phantom: true
+
+  Label
+    id: count
+    anchors.right: parent.right
+    anchors.verticalCenter: parent.verticalCenter
+    margin-right: 4
+    width: 46
+    text-align: right
+    font: verdana-11px-rounded
+    color: #9a9a9a
+    phantom: true
+
+// um item pedido dentro do cartao da entrada
+CodexSlotBox < UIWidget
+  size: 44 74
+
+  Item
+    id: item
+    size: 36 36
+    anchors.top: parent.top
+    anchors.horizontalCenter: parent.horizontalCenter
+    virtual: true
+
+    // contorno da raridade exigida. Id proprio: o UIItem:updateItemOverlays (gamelib/ui/uiitem.lua) esconde
+    // qualquer filho 'rarityId' de item sem raridade, e o item do Codex e virtual (sem raridade).
+    UIWidget
+      id: codexRarity
+      anchors.fill: parent
+      image-source: /images/ui/rarity_frames
+      phantom: true
+      focusable: false
+      visible: false
+
+  Label
+    id: status
+    anchors.top: item.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    margin-top: 2
+    height: 14
+    text-align: center
+    font: verdana-11px-rounded
+
+  Button
+    id: plusButton
+    text: +
+    size: 26 18
+    anchors.top: status.bottom
+    anchors.horizontalCenter: parent.horizontalCenter
+    margin-top: 2
+
+// cartao de uma entrada (coluna do meio)
+CodexEntryCard < FlatPanel
+  height: 108
+  padding: 6
+
+  Label
+    id: name
+    anchors.top: parent.top
+    anchors.left: parent.left
+    font: verdana-11px-rounded
+    text-auto-resize: true
+
+  Label
+    id: rarityLabel
+    anchors.left: name.right
+    anchors.verticalCenter: name.verticalCenter
+    margin-left: 8
+    font: verdana-11px-rounded
+    text-auto-resize: true
+
+  UIWidget
+    id: favButton
+    size: 18 18
+    anchors.top: parent.top
+    anchors.right: parent.right
+    margin-top: -3
+
+    UIWidget
+      id: starImage
+      size: 9 10
+      anchors.centerIn: parent
+      image-source: /images/game/prey/prey_nostar
+      phantom: true
+
+  Panel
+    id: slots
+    anchors.top: name.bottom
+    anchors.left: parent.left
+    margin-top: 6
+    size: 236 74
+    layout:
+      type: horizontalBox
+      spacing: 4
+
+  Label
+    id: reward
+    anchors.top: slots.top
+    anchors.left: slots.right
+    anchors.right: parent.right
+    margin-top: 4
+    margin-left: 6
+    height: 30
+    text-align: right
+    text-wrap: true
+    font: verdana-11px-rounded
+    color: #d4b05a
+
+  // dificuldade de obter os itens (tooltip: origem de cada item)
+  Label
+    id: difficulty
+    anchors.bottom: actionButton.top
+    anchors.right: parent.right
+    anchors.left: slots.right
+    margin-bottom: 2
+    margin-left: 6
+    height: 14
+    text-align: right
+    text-auto-resize: false
+    font: verdana-11px-rounded
+
+  Button
+    id: actionButton
+    anchors.bottom: slots.bottom
+    anchors.right: parent.right
+    margin-bottom: 4
+    size: 108 20
+
+CodexBonusRow < UIWidget
+  height: 18
+
+  Label
+    id: label
+    anchors.left: parent.left
+    anchors.right: value.left
+    anchors.verticalCenter: parent.verticalCenter
+    margin-left: 4
+    font: verdana-11px-rounded
+    text-auto-resize: false
+
+  Label
+    id: value
+    anchors.right: parent.right
+    anchors.verticalCenter: parent.verticalCenter
+    margin-right: 4
+    width: 64
+    text-align: right
+    font: verdana-11px-rounded
+    color: #ffd25a
+
+CodexCounter < FlatPanel
+  size: 150 22
+
+  Label
+    id: text
+    anchors.fill: parent
+    text-align: center
+    font: verdana-11px-rounded
+
+MainWindow
+  id: codexWindow
+  !text: tr('Collection Codex')
+  size: 920 640
+  @onEscape: modules.game_codex.hide()
+
+  // ------------------------------------------------ esquerda: categorias
+  CodexTitle
+    id: categoriesTitle
+    !text: tr('Categories')
+    anchors.top: parent.top
+    anchors.left: parent.left
+    width: 200
+
+  TextList
+    id: categoryList
+    anchors.top: categoriesTitle.bottom
+    anchors.left: parent.left
+    anchors.bottom: footerPanel.top
+    margin-top: 4
+    margin-bottom: 6
+    width: 188
+    padding: 2
+    vertical-scrollbar: categoryScroll
+
+  VerticalScrollBar
+    id: categoryScroll
+    anchors.top: categoryList.top
+    anchors.bottom: categoryList.bottom
+    anchors.left: categoryList.right
+    step: 22
+    pixels-scroll: true
+
+  // ------------------------------------------------ direita: bonus acumulados
+  CodexTitle
+    id: bonusTitle
+    !text: tr('Accumulated Bonuses')
+    anchors.top: parent.top
+    anchors.right: parent.right
+    width: 200
+
+  VerticalScrollBar
+    id: bonusScroll
+    anchors.top: bonusTitle.bottom
+    anchors.bottom: footerPanel.top
+    anchors.right: parent.right
+    margin-top: 4
+    margin-bottom: 6
+    step: 18
+    pixels-scroll: true
+
+  ScrollablePanel
+    id: bonusPanel
+    anchors.top: bonusTitle.bottom
+    anchors.bottom: footerPanel.top
+    anchors.right: bonusScroll.left
+    margin-top: 4
+    margin-bottom: 6
+    width: 188
+    vertical-scrollbar: bonusScroll
+    layout:
+      type: verticalBox
+
+  // ------------------------------------------------ meio: entradas
+  CodexTitle
+    id: entriesTitle
+    !text: tr('Codex Entries')
+    anchors.top: parent.top
+    anchors.left: categoryScroll.right
+    anchors.right: bonusPanel.left
+    margin-left: 8
+    margin-right: 8
+
+  TextEdit
+    id: searchEdit
+    anchors.top: entriesTitle.bottom
+    anchors.left: entriesTitle.left
+    margin-top: 4
+    width: 190
+    height: 20
+
+  Button
+    id: refreshButton
+    !text: tr('Refresh')
+    anchors.left: searchEdit.right
+    anchors.verticalCenter: searchEdit.verticalCenter
+    margin-left: 6
+    size: 70 20
+    @onClick: modules.game_codex.refresh()
+
+  ComboBox
+    id: rarityCombo
+    anchors.left: refreshButton.right
+    anchors.right: entriesTitle.right
+    anchors.verticalCenter: searchEdit.verticalCenter
+    margin-left: 6
+    height: 20
+
+  VerticalScrollBar
+    id: entryScroll
+    anchors.top: searchEdit.bottom
+    anchors.bottom: footerPanel.top
+    anchors.right: entriesTitle.right
+    margin-top: 6
+    margin-bottom: 6
+    step: 40
+    pixels-scroll: true
+
+  ScrollablePanel
+    id: entryPanel
+    anchors.top: searchEdit.bottom
+    anchors.left: entriesTitle.left
+    anchors.right: entryScroll.left
+    anchors.bottom: footerPanel.top
+    margin-top: 6
+    margin-bottom: 6
+    vertical-scrollbar: entryScroll
+    layout:
+      type: verticalBox
+      spacing: 4
+
+  // ------------------------------------------------ rodape
+  Panel
+    id: footerPanel
+    anchors.left: parent.left
+    anchors.right: closeButton.left
+    anchors.bottom: statusLabel.top
+    margin-right: 8
+    margin-bottom: 4
+    height: 22
+    layout:
+      type: horizontalBox
+      spacing: 6
+
+    CodexCounter
+      id: completedCounter
+
+    CodexCounter
+      id: readyCounter
+
+    CodexCounter
+      id: progressCounter
+
+    CodexCounter
+      id: notStartedCounter
+
+  Label
+    id: statusLabel
+    anchors.left: parent.left
+    anchors.right: closeButton.left
+    anchors.bottom: parent.bottom
+    margin-right: 8
+    height: 14
+    color: #ffcc66
+
+  Button
+    id: closeButton
+    !text: tr('Close')
+    anchors.right: parent.right
+    anchors.bottom: parent.bottom
+    margin-bottom: 18
+    width: 80
+    @onClick: modules.game_codex.hide()

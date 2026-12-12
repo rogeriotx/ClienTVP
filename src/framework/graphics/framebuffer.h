@@ -45,6 +45,8 @@ public:
     void draw(const Rect& dest, const Rect& src);
 
     void setSmooth(bool enabled);
+    void generateMipmaps() { if (m_texture) m_texture->generateMipmaps(); }
+    void removeMipmaps() { if (m_texture) m_texture->removeMipmaps(); }
 
     TexturePtr getTexture() { return m_texture; }
     Size getSize();

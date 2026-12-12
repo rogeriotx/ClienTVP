@@ -1,10 +1,10 @@
 Module
   name: game_forge
-  description: Exaltation Forge system
+  description: Exaltation Forge (janela TibinOT via extended opcode 93)
   author: custom
   sandboxed: true
   autoload: true
   autoload-priority: 800
-  scripts: [ forge ]
+  scripts: [ forge, classes/Forge ]
   @onLoad: init()
   @onUnload: terminate()

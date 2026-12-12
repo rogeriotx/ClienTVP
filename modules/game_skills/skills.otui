@@ -76,6 +76,12 @@ MiniWindow
         background-color: #C00000
 
     SkillButton
+      id: xpGainRate
+      SkillNameLabel
+        !text: tr('XP Gain Rate')
+      SkillValueLabel
+
+    SkillButton
       id: health
       SkillNameLabel
         !text: tr('Hitpoints')

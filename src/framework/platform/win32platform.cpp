@@ -202,6 +202,13 @@ double Platform::getMemoryUsage()
     return pmc.WorkingSetSize;
 }
 
+void Platform::trimWorkingSet()
+{
+    // Mesmo truque da ddraw.dll do AlurianOT: depois de carregar o spr/dat e montar as texturas,
+    // muita pagina fica parada; o Windows tira da RAM e so traz de volta se for usada de novo.
+    SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
+}
+
 #ifndef PRODUCT_PROFESSIONAL
 #define PRODUCT_PROFESSIONAL    0x00000030
 #define VER_SUITE_WH_SERVER     0x00008000

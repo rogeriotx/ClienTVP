@@ -24,6 +24,7 @@
 #define SPRITEMANAGER_H
 
 #include "const.h"
+#include <atomic>
 #include <framework/core/declarations.h>
 #include <framework/graphics/declarations.h>
 
@@ -47,42 +48,55 @@ public:
 #endif
 
     uint32 getSignature() { return m_signature; }
-    int getSpritesCount() { return m_isHdMod ? m_spritesCountCwm : m_spritesCountCasual; }
+    int getSpritesCount() { return m_spritesCountCasual; }
 
     ImagePtr getSpriteImage(int id);
+    // sprite 32x32 original, mesmo com o HD ligado (o ThingType amplia o objeto inteiro)
+    ImagePtr getSpriteImageBase(int id) { return getSpriteImageCasual(id); }
+    int baseSpriteSize() const { return m_spriteSizeCasual; }
     bool isLoaded() { return m_loaded; }
 
     int spriteSize() const;
     float getOffsetFactor() {
         if (m_isHdMod) {
-            return static_cast<float>(m_spriteSizeCwm) / REFERENCE_SPRITE_SIZE;
+            return static_cast<float>(m_spriteSizeHd) / REFERENCE_SPRITE_SIZE;
         }
         else {
             return static_cast<float>(m_spriteSizeCasual) / REFERENCE_SPRITE_SIZE;
         }
     }
     void setHDMode(bool value);
-    bool isHdMod() const { return m_isHdMod; }
+    // fator do HD: 2 = 64x64, 3 = 96x96, 4 = 128x128 (gravado em config.otml como hdScale)
+    void setHDScale(int factor);
+    int getHDScale() { return m_hdFactor; }
+    // sem const: o binder de Lua (luabinder) nao aceita metodos const
+    bool isHdMod() { return m_isHdMod; }
+    bool isHDAvailable() { return m_hdAvailable; }
+    std::string getHDError() { return m_hdError; }
+    int getHDMissingCount() { return 0; } // HD gerado na hora (xBRZ): nao existe mais .cwm faltando
 
 private:
+
 	static constexpr float REFERENCE_SPRITE_SIZE = 32.0f;
+    static constexpr int DEFAULT_HD_FACTOR = 2; // 64x64 (96x96 testado: travava ao montar texturas)
     static constexpr const char* PATH_SPRITES = "/data/things/800/Tibia"; // pbOT server 8.00
     bool loadCasualSpr(std::string file);
-    bool loadCwmSpr(std::string file);
 
     ImagePtr getSpriteImageCasual(int id);
     ImagePtr getSpriteImageHd(int id);
-    bool m_loaded = false;
+    std::atomic_bool m_loaded = false; // escrito pela thread de carregamento
     bool m_isHdMod = false;
+    bool m_hdAvailable = false;
+    std::atomic_bool m_hdRequested = false;
+    std::string m_hdError;
     uint32 m_signature;
-    int m_spritesCountCwm;
     int m_spritesCountCasual;
     int m_spritesOffset;
-    int m_spriteSizeCwm = 0;
+    int m_hdFactor = DEFAULT_HD_FACTOR;
+    int m_spriteSizeHd = 32 * DEFAULT_HD_FACTOR;
     int m_spriteSizeCasual = 32;
     FileStreamPtr m_spritesFile;
     std::vector<std::vector<uint8_t>> m_sprites;
-    std::unordered_map<uint32, std::string> m_cachedData;
 	std::future<bool> m_loadingFuture;
 };
 

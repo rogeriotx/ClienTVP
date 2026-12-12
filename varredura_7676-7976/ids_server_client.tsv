@@ -1,0 +1,310 @@
+server	client	nome	referencias
+7691	7668	home depot	lib/custom/house_furniture.lua
+7692	7669	home depot	lib/custom/house_furniture.lua
+7693	7670	home depot	lib/custom/house_furniture.lua, scripts/gamestore/1-gamestore.lua
+7694	7671	home depot	lib/custom/house_furniture.lua
+7695	7672	home mailbox	lib/custom/house_furniture.lua, scripts/gamestore/1-gamestore.lua
+7696	7673	empty furniture package	lib/custom/house_furniture.lua, scripts/gamestore/1-gamestore.lua
+7697	7674	furniture package	lib/custom/house_furniture.lua, scripts/gamestore/1-gamestore.lua
+7698	7675	furniture package	lib/custom/house_furniture.lua, scripts/gamestore/1-gamestore.lua
+7699	7676	white stone tile	monster/bosses/mad technomancer.xml, scripts/gamestore/1-gamestore.lua
+7700	7677	white marble tile	scripts/gamestore/1-gamestore.lua
+7701	7678	black marble tile	scripts/gamestore/1-gamestore.lua
+7702	7679	stone tile	scripts/gamestore/1-gamestore.lua
+7703	7680	wooden floor	scripts/gamestore/1-gamestore.lua
+7704	7681	sandstone floor	scripts/gamestore/1-gamestore.lua
+7705	7682	stone floor	scripts/gamestore/1-gamestore.lua
+7706	7683	tiled floor	scripts/gamestore/1-gamestore.lua
+7707	7684	stone tile	scripts/gamestore/1-gamestore.lua
+7708	7685	sandstone floor	scripts/gamestore/1-gamestore.lua
+7709	7686	tiled floor	scripts/gamestore/1-gamestore.lua
+7710	7687	wooden floor	scripts/gamestore/1-gamestore.lua
+7711	7688	carved stone tile	scripts/gamestore/1-gamestore.lua
+7712	7689	ornamented floor	scripts/gamestore/1-gamestore.lua
+7713	7690	ornamented floor	scripts/gamestore/1-gamestore.lua
+7714	7691	void floor	scripts/gamestore/1-gamestore.lua
+7715	7692	tar floor	scripts/gamestore/1-gamestore.lua
+7716	7693	rock soil	scripts/gamestore/1-gamestore.lua
+7717	7694	stone floor	scripts/gamestore/1-gamestore.lua
+7718	7695	couch	scripts/gamestore/1-gamestore.lua
+7719	7696	couch	
+7720	7697	couch	
+7721	7698	couch	
+7722	7699	couch	
+7723	7700	couch	
+7724	7701	couch	
+7725	7702	couch	
+7726	7703	couch	scripts/gamestore/1-gamestore.lua
+7727	7704	couch	
+7728	7705	couch	
+7729	7706	couch	
+7730	7707	couch	
+7731	7708	couch	
+7732	7709	couch	monster/bosses/tiquandas revenge.xml
+7733	7710	couch	
+7734	7711	throne	scripts/gamestore/1-gamestore.lua
+7735	7712	throne	
+7736	7713	throne	
+7737	7714	throne	
+7738	7715	royal throne	scripts/gamestore/1-gamestore.lua
+7739	7716	royal throne	
+7740	7717	royal throne	
+7741	7718	royal throne	
+7742	7719	red carpet	scripts/gamestore/1-gamestore.lua
+7743	7720	red carpet	
+7744	7721	red carpet	
+7745	7722	red carpet	
+7746	7723	red carpet	
+7747	7724	red carpet	
+7748	7725	red carpet	
+7749	7726	red carpet	
+7750	7727	red carpet	
+7751	7728	brown carpet	scripts/gamestore/1-gamestore.lua
+7752	7729	brown carpet	
+7753	7730	brown carpet	
+7754	7731	brown carpet	
+7755	7732	brown carpet	
+7756	7733	brown carpet	
+7757	7734	brown carpet	
+7758	7735	brown carpet	
+7759	7736	brown carpet	
+7760	7737	green carpet	scripts/gamestore/1-gamestore.lua
+7761	7738	green carpet	
+7762	7739	green carpet	
+7763	7740	green carpet	
+7764	7741	green carpet	
+7765	7742	green carpet	
+7766	7743	green carpet	
+7767	7744	green carpet	
+7768	7745	green carpet	
+7769	7746	blue carpet	scripts/gamestore/1-gamestore.lua
+7770	7747	blue carpet	
+7771	7748	blue carpet	
+7772	7749	blue carpet	
+7773	7750	blue carpet	
+7774	7751	blue carpet	
+7775	7752	blue carpet	
+7776	7753	blue carpet	
+7777	7754	blue carpet	
+7778	7755	oriental carpet	scripts/gamestore/1-gamestore.lua
+7779	7756	oriental carpet	
+7780	7757	oriental carpet	
+7781	7758	oriental carpet	
+7782	7759	oriental carpet	
+7783	7760	oriental carpet	
+7784	7761	animal fur carpet	scripts/gamestore/1-gamestore.lua
+7785	7762	animal fur carpet	
+7786	7763	animal fur carpet	
+7787	7764	animal fur carpet	
+7788	7765	animal fur carpet	
+7789	7766	animal fur carpet	
+7790	7767	animal fur carpet	
+7791	7768	animal fur carpet	
+7792	7769	animal fur carpet	
+7793	7770	wooden floor	scripts/gamestore/1-gamestore.lua
+7794	7771	wooden floor	
+7795	7772	wooden floor	
+7796	7773	wooden floor	
+7797	7774	wooden floor	
+7798	7775	wooden floor	
+7799	7776	wooden floor	
+7800	7777	wooden floor	
+7801	7778	wooden floor	
+7802	7779	grass	scripts/gamestore/1-gamestore.lua
+7803	7780	grass	scripts/gamestore/1-gamestore.lua
+7804	7781	grass	
+7805	7782	grass	
+7806	7783	grass	
+7807	7784	grass	
+7808	7785	grass	
+7809	7786	grass	
+7810	7787	grass	
+7811	7788	grass	
+7812	7789	grass	
+7813	7790	grass	
+7814	7791	grass	lib/miscellaneous/051-storages.lua
+7815	7792	dirt	scripts/gamestore/1-gamestore.lua
+7816	7793	dirt	scripts/gamestore/1-gamestore.lua
+7817	7794	dirt	
+7818	7795	dirt	
+7819	7796	dirt	
+7820	7797	dirt	
+7821	7798	dirt	
+7822	7799	dirt	
+7823	7800	dirt	
+7824	7801	dirt	
+7825	7802	dirt	
+7826	7803	dirt	
+7827	7804	dirt	
+7828	7805	sand	scripts/gamestore/1-gamestore.lua
+7829	7806	sand	scripts/gamestore/1-gamestore.lua
+7830	7807	sand	
+7831	7808	sand	
+7832	7809	sand	
+7833	7810	sand	
+7834	7811	sand	
+7835	7812	sand	
+7836	7813	sand	
+7837	7814	sand	
+7838	7815	sand	spells/scripts/pbot/exori flux2.lua
+7839	7816	sand	spells/scripts/pbot/exori flux2.lua
+7840	7817	sand	spells/scripts/pbot/exori flux2.lua
+7841	7818	gravel	scripts/gamestore/1-gamestore.lua
+7842	7819	gravel	scripts/gamestore/1-gamestore.lua
+7843	7820	gravel	
+7844	7821	gravel	
+7845	7822	gravel	
+7846	7823	gravel	
+7847	7824	gravel	
+7848	7825	gravel	
+7849	7826	gravel	
+7850	7827	gravel	spells/scripts/pbot/exori flux2.lua
+7851	7828	gravel	
+7852	7829	gravel	
+7853	7830	gravel	
+7854	7831	wooden floor	scripts/gamestore/1-gamestore.lua
+7855	7832	wooden floor	
+7856	7833	wooden floor	
+7857	7834	wooden floor	
+7858	7835	wooden floor	
+7859	7836	wooden floor	scripts/weapons/#example.lua
+7860	7837	wooden floor	
+7861	7838	wooden floor	
+7862	7839	wooden floor	
+7863	7840	wooden floor	
+7864	7841	wooden floor	
+7865	7842	wooden floor	
+7866	7843	grass	scripts/gamestore/1-gamestore.lua
+7867	7844	grass	scripts/gamestore/1-gamestore.lua
+7868	7845	grass	
+7869	7846	grass	
+7870	7847	grass	
+7871	7848	grass	
+7872	7849	grass	
+7873	7850	grass	
+7874	7851	grass	
+7875	7852	grass	
+7876	7853	grass	
+7877	7854	grass	
+7878	7855	grass	
+7879	7856	road	scripts/gamestore/1-gamestore.lua
+7880	7857	road	
+7881	7858	road	
+7882	7859	road	
+7883	7860	road	
+7884	7861	road	movements/movements.xml
+7885	7862	road	monster/Dragons/Ghastly Dragon.xml, movements/movements.xml
+7886	7863	road	monster/Dragons/Ghastly Dragon.xml, movements/movements.xml
+7887	7864	road	movements/movements.xml
+7888	7865	road	movements/movements.xml
+7889	7866	road	movements/movements.xml
+7890	7867	road	movements/movements.xml
+7891	7868	road	monster/Dragons/dragon lord hatchling.xml, movements/movements.xml
+7892	7869	snow	movements/movements.xml, scripts/gamestore/1-gamestore.lua
+7893	7870	snow	monster/bosses/koshei the deathless.xml, movements/movements.xml
+7894	7871	snow	movements/movements.xml, scripts/gamestore/1-gamestore.lua
+7895	7872	snow	movements/movements.xml
+7896	7873	snow	movements/movements.xml
+7897	7874	snow	movements/movements.xml
+7898	7875	snow	movements/movements.xml
+7899	7876	snow	movements/movements.xml
+7900	7877	snow	movements/movements.xml
+7901	7878	snow	movements/movements.xml
+7902	7879	snow	movements/movements.xml
+7903	7880	snow	movements/movements.xml
+7904	7881	snow	
+7905	7882	snow	
+7906	7883	jungle grass	scripts/gamestore/1-gamestore.lua
+7907	7884	jungle grass	scripts/gamestore/1-gamestore.lua
+7908	7885	jungle grass	
+7909	7886	jungle grass	
+7910	7887	jungle grass	
+7911	7888	jungle grass	
+7912	7889	jungle grass	
+7913	7890	jungle grass	
+7914	7891	jungle grass	
+7915	7892	jungle grass	
+7916	7893	jungle grass	
+7917	7894	jungle grass	
+7918	7895	jungle grass	
+7919	7896	earth	scripts/gamestore/1-gamestore.lua
+7920	7897	fountain	scripts/gamestore/1-gamestore.lua
+7921	7898	fountain	
+7922	7899	fountain	
+7923	7900	fountain	
+7924	7901	water basin	
+7925	7902	water basin	
+7926	7903	water basin	monster/bosses/big boss trolliver.xml
+7927	7904	water basin	
+7928	7905	oriental well	scripts/gamestore/1-gamestore.lua
+7929	7906	oriental well	
+7930	7907	oriental well	
+7931	7908	oriental well	
+7932	7909	oriental well	actions/lib/actions.lua
+7933	7910	oriental well	actions/lib/actions.lua, actions/scripts/tools/rope.lua
+7934	7911	oriental well	
+7935	7912	oriental well	
+7936	7913	stone	scripts/gamestore/1-gamestore.lua
+7937	7914	stone	
+7938	7915	stone	actions/lib/actions.lua, actions/scripts/tools/rope.lua
+7939	7916	stone	
+7940	7917	moon flowers	scripts/gamestore/1-gamestore.lua
+7941	7918	white flower	
+7942	7919	heaven blossom	
+7943	7920	love flower	
+7944	7921	royal blossom	
+7945	7922	royal blossom	
+7946	7923	royal blossom	
+7947	7924	sunflowers	
+7948	7925	sunflower	
+7949	7926	rosebush	
+7950	7927	rosebush	
+7951	7928	rosebush	
+7952	7929	rosebush	
+7953	7930	rosebush	
+7954	7931	jungle bells plant	scripts/gamestore/1-gamestore.lua
+7955	7932	dawn singer	
+7956	7933	turtle sprouter	
+7957	7934	jungle rose	
+7958	7935	gold blossom	
+7959	7936	gold blossom	
+7960	7937	meadow star	
+7961	7938	meadow star	
+7962	7939	meadow star	
+7963	7940	sneeze blossom	
+7964	7941	dew kisser flower	
+7965	7942	dew kisser flower	
+7966	7943	dew kisser flower	
+7967	7944	bloodspot	scripts/gamestore/1-gamestore.lua
+7968	7945	bloodspot	
+7969	7946	bloodspot	monster/Dragons/frost dragon hatchling.xml
+7970	7947	bench	scripts/gamestore/1-gamestore.lua
+7971	7948	bench	
+7972	7949	bench	
+7973	7950	bench	
+7974	7951	counter	scripts/gamestore/1-gamestore.lua
+7975	7952	counter	
+7976	7953	counter	
+7977	7954	counter	
+7978	7955	wooden counter	scripts/gamestore/1-gamestore.lua
+7979	7956	wooden counter	
+7980	7957	wooden counter	
+7981	7958	wooden counter	
+7982	7959	sacrificial stone	scripts/gamestore/1-gamestore.lua
+7983	7960	sacrificial stone	
+7984	7961	sacrificial stone	
+7985	7962	sacrificial stone	
+7986	7963	sacrificial stone	
+7987	7964	sacrificial stone	
+7988	7965	sacrificial stone	
+7989	7966	sacrificial stone	
+7990	7967	sacrificial stone	
+7991	7968	sacrificial stone	
+7992	7969	sacrificial stone	
+7993	7970	sacrificial stone	
+7994	7971	altar	scripts/gamestore/1-gamestore.lua
+7995	7972	altar	
+7996	7973	altar	
+7997	7974	altar	
+7998	7975	altar	
+7999	7976	altar	

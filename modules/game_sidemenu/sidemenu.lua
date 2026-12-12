@@ -145,7 +145,7 @@ function init()
     buttons.bestiary:hide()
     buttons.tasks = addSideButton("tasksButton", tr('Tasks'), "/images/topbuttons/sidepanel/tasks", getLeftButtonsPanel())
     buttons.taskstracker = addSideButton("tasksTrackerButton", tr('Tasks Tracker'), "/images/topbuttons/sidepanel/taskstracker", getLeftButtonsPanel())
-    buttons.forge = addSideButton("forgeButton", tr('Exaltation Forge'), "/images/topbuttons/sidepanel/forge", getLeftButtonsPanel())
+    buttons.forge = addSideButton("forgeButton", tr('Exaltation Forge'), "/images/topbuttons/sidepanel/exaltation_forge", getLeftButtonsPanel())
     buttons.crafting = addSideButton("craftingButton", tr('Crafting'), "/images/topbuttons/sidepanel/crafting", getLeftButtonsPanel())
     buttons.crafting.callback = function()
         if modules.game_crafting and modules.game_crafting.toggle then modules.game_crafting.toggle() end

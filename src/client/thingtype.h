@@ -274,6 +274,9 @@ private:
     Size getBestTextureDimension(int w, int h, int count);
     uint getSpriteIndex(int w, int h, int l, int x, int y, int z, int a);
     uint getTextureIndex(int l, int x, int y, int z);
+    // frameIndex, mascara de outfit
+    typedef std::vector<std::pair<int, bool>> FrameList;
+    void setupFrameRects(int animationPhase, const ImagePtr& image, const FrameList& frames, const Size& textureSize, int spriteSize);
 
     ThingCategory m_category;
     uint16 m_id;
@@ -302,6 +305,8 @@ private:
 
     bool m_loaded = false;
     time_t m_lastUsage;
+    // muda a cada unload: resultado do xBRZ que chegar depois disso e descartado
+    uint32 m_textureGeneration = 0;
 };
 
 struct DrawQueueItemThingWithShader : public DrawQueueItemTexturedRect {

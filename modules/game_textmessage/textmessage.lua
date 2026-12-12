@@ -86,9 +86,9 @@ function displayMessage(mode, text)
 
   if msgtype == MessageSettings.none then return end
 
-  -- Server Log recebe sempre (look, respostas de comandos, erros, status), como no Tibia;
-  -- as opcoes 'Show ... Messages in Console' so valem para as outras abas
-  if msgtype.consoleTab ~= nil and (msgtype.consoleTab == 'Server Log' or msgtype.consoleOption == nil or modules.client_options.getOption(msgtype.consoleOption)) then
+  -- as opcoes 'Show Info/Event/Status Messages in Console' decidem se a mensagem vai para o console
+  -- (Info = look/loot/party, Event = jogo/login/NPC, Status = dano/cura/exp); sem opcao = sempre vai
+  if msgtype.consoleTab ~= nil and (msgtype.consoleOption == nil or modules.client_options.getOption(msgtype.consoleOption)) then
     modules.game_console.addText(text, msgtype, tr(msgtype.consoleTab))
     --TODO move to game_console
   end

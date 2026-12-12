@@ -19,6 +19,75 @@ hookedMenuOptions = {}
 lastDirTime = g_clock.millis()
 local events = {}
 
+-- NPC TALK: clique direito no NPC abre a conversa. O servidor manda {action="config"}
+-- no opcode 2 ao logar (config.lua: npcRightClickTalk); desligado, o clique abre o menu normal.
+local NPC_TALK_OPCODE = 2
+local NPC_TALK_DISTANCE = 3
+local npcTalkEnabled = false
+
+local function onNpcTalkOpcode(protocol, opcode, buffer)
+  local ok, msg = pcall(json.decode, buffer)
+  if ok and type(msg) == 'table' and msg.action == 'config' and type(msg.data) == 'table' then
+    npcTalkEnabled = msg.data.enabled == true
+  end
+end
+
+local function npcTalkDistance(player, pos)
+  local ppos = player:getPosition()
+  if not ppos or ppos.z ~= pos.z then
+    return 255
+  end
+  return math.max(math.abs(pos.x - ppos.x), math.abs(pos.y - ppos.y))
+end
+
+local function startNpcTalk(player, npc)
+  local pid = player:getId()
+  if events[pid] then
+    removeEvent(events[pid])
+    events[pid] = nil
+  end
+
+  local npcId = npc:getId()
+  local npcPos = npc:getPosition()
+  local distance = npcTalkDistance(player, npcPos)
+  if distance > NPC_TALK_DISTANCE and distance < 255 then
+    local directions = {}
+    local ppos = player:getPosition()
+    local dx = npcPos.x > ppos.x and 1 or (npcPos.x < ppos.x and -1 or 0)
+    local dy = npcPos.y > ppos.y and 1 or (npcPos.y < ppos.y and -1 or 0)
+    local dirMap = {
+      [-1] = {[-1] = NorthWest, [0] = West, [1] = SouthWest},
+      [0] = {[-1] = North, [1] = South},
+      [1] = {[-1] = NorthEast, [0] = East, [1] = SouthEast}
+    }
+    local direction = dirMap[dx][dy]
+    for i = 1, (distance - 1) do
+      table.insert(directions, direction)
+    end
+    g_game.autoWalk(directions, player:getPosition())
+  end
+
+  local tries = 0
+  local function verify()
+    events[pid] = nil
+    if not g_game.isOnline() then
+      return
+    end
+    if npcTalkDistance(player, npcPos) <= NPC_TALK_DISTANCE then
+      local protocolGame = g_game.getProtocolGame()
+      if protocolGame then
+        protocolGame:sendExtendedJSONOpcode(NPC_TALK_OPCODE, {action = "NpcConversation", data = {id = npcId}})
+      end
+      return
+    end
+    tries = tries + 1
+    if tries < 20 then -- ~10s andando ate o NPC
+      events[pid] = scheduleEvent(verify, 500)
+    end
+  end
+  verify()
+end
+
 function getTopLeftPanel()
   return gameTopLeftPanel
 end
@@ -82,6 +151,7 @@ function init()
   connect(gameMapPanel, { onGeometryChange = updateSize, onVisibleDimensionChange = updateSize, onMouseMove = onMouseMove })
   connect(g_game, { onMapChangeAwareRange = updateSize })
 
+  ProtocolGame.registerExtendedOpcode(NPC_TALK_OPCODE, onNpcTalkOpcode)
   ProtocolGame.registerExtendedOpcode(157, function(protocol, code, buffer)
     dummyId = tonumber(buffer)
   end)
@@ -134,6 +204,7 @@ function terminate()
   disconnect(gameMapPanel, { onGeometryChange = updateSize })
   connect(gameMapPanel, { onGeometryChange = updateSize, onVisibleDimensionChange = updateSize })
   ProtocolGame.unregisterExtendedOpcode(157)
+  ProtocolGame.unregisterExtendedOpcode(NPC_TALK_OPCODE)
   gameRootPanel:destroy()
   g_keyboard.unbindKeyDown('Alt+F4')
 end
@@ -151,6 +222,7 @@ function onGameStart()
 end
 
 function onGameEnd()
+  npcTalkEnabled = false
   hide()
   modules.client_topmenu.getTopMenu():setImageColor('white')
 end
@@ -781,34 +853,13 @@ function processMouseAction(menuPosition, mouseButton, autoWalkPos, lookThing, u
   local player = g_game.getLocalPlayer()
 
   --NPC TALK:
-  if (creatureThing and creatureThing:isNpc()) and mouseButton == MouseRightButton then
-    if not events[g_game.getLocalPlayer():getId()] then
-      local npcPoss = creatureThing:getPosition()
-      local distance = math.max(math.abs(npcPoss.x - player:getPosition().x), math.abs(npcPoss.y - player:getPosition().y))
-      if(distance > 3) then
-          local directions = {}
-          local direction = getDirectionFromPos(npcPoss, player:getPosition())
-          for i = 1, (distance -1) do
-              table.insert(directions, invertDirection(direction))
-          end
-          g_game.autoWalk(directions, player:getPosition())
-      end
-
-      local function verify()
-        local verifyDistance = math.max(math.abs(npcPoss.x - player:getPosition().x), math.abs(npcPoss.y - player:getPosition().y))
-        if verifyDistance <= 3 then
-            local protocolGame = g_game.getProtocolGame()
-            if protocolGame then
-              protocolGame:sendExtendedJSONOpcode(2, {action = "NpcConversation", data = {id = creatureThing:getId()}})
-            end 
-            removeEvent(events[player:getId()])
-            events[player:getId()] = nil
-        else
-          events[player:getId()] = scheduleEvent(verify, 500)
-        end
-      end
-      verify()
-    end
+  -- O NPC pode vir em creatureThing (criatura do tile clicado) ou so em attackCreature (NPC andando:
+  -- a animacao o desenha fora do tile). Sem olhar os dois, o clique caia no controle classico,
+  -- que manda atacar o NPC, e o servidor respondia "You may not attack this creature."
+  local clickedNpc = (creatureThing and creatureThing:isNpc() and creatureThing)
+    or (attackCreature and attackCreature:isNpc() and attackCreature)
+  if npcTalkEnabled and clickedNpc and mouseButton == MouseRightButton then
+    startNpcTalk(player, clickedNpc)
     return true
   end
 
@@ -928,18 +979,18 @@ function processMouseAction(menuPosition, mouseButton, autoWalkPos, lookThing, u
         return true
       end
       return true
-    elseif useThing and keyboardModifiers == KeyboardShiftModifier and (mouseButton == MouseRightButton) then
-      if useThing:isContainer() then
-          if modules.client_options.getOption('openContainerInNewWindow') then
-            g_game.open(useThing)
-            modules.game_containers.setOpenWideNextContainer(true)
-            scheduleEvent(function() modules.game_containers.setOpenWideNextContainer(false) end, 80)
-          else
-            g_game.open(useThing, useThing:getParentContainer())
-          end
-      elseif creatureThing and modules.client_options.getOption('shiftRighClickFollowCreature') then
-          g_game.follow(creatureThing)
+    elseif useThing and keyboardModifiers == KeyboardShiftModifier and mouseButton == MouseRightButton and useThing:isContainer() then
+      if modules.client_options.getOption('openContainerInNewWindow') then
+        g_game.open(useThing)
+        modules.game_containers.setOpenWideNextContainer(true)
+        scheduleEvent(function() modules.game_containers.setOpenWideNextContainer(false) end, 80)
+      else
+        g_game.open(useThing, useThing:getParentContainer())
       end
+      return true
+    elseif creatureThing and creatureThing ~= g_game.getLocalPlayer() and keyboardModifiers == KeyboardShiftModifier and mouseButton == MouseRightButton and modules.client_options.getOption('shiftRighClickFollowCreature') then
+      g_game.follow(creatureThing)
+      return true
     elseif lookThing and keyboardModifiers == KeyboardShiftModifier and (mouseButton == MouseLeftButton or mouseButton == MouseRightButton) then
       g_game.look(lookThing) 
       return true
@@ -1125,7 +1176,7 @@ function openPanelLeft(button)
   elseif ( button:getId() == "backLeft" ) then
     value = value >= 0 and value - 1 or value
   end
-  options.setOption('leftPanels', value)
+  options.setOption('leftPanels', value, false, true)
   refreshViewMode()
 end
 
@@ -1138,7 +1189,7 @@ function openPanelRight(button)
     value = value >= 0 and value - 1 or value
   end
   value = math.max(1, value)
-  options.setOption('rightPanels', value)
+  options.setOption('rightPanels', value, false, true)
   refreshViewMode()
 end
 
@@ -1332,7 +1383,7 @@ function refreshViewMode()
   else
     -- remove
     if gameRightPanels:getChildCount() >= 2 then
-      TopRightPanel:moveTo(gameLeftPanels:getChildByIndex(-2))
+      TopRightPanel:moveTo(gameRightPanels:getChildByIndex(2))
     else
       TopRightPanel:moveTo(gameRightPanels:getChildByIndex(1))
     end

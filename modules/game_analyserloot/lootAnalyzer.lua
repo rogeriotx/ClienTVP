@@ -4,6 +4,10 @@ local moneyIndex = {
 	[2148.0] = 1
 }
 
+-- Opcode do servidor pbOT (data/lib/custom/loot_analyzer.lua): JSON {action = "items",
+-- data = {category = "loot"|"supply", items = {{id, clientId, sub, fluid, name, count, price}, ...}}}
+local LOOT_OPCODE = 115
+
 lootAnalyzer = nil
 suppliesUsedWidget = nil
 lootedItemsWidget = nil
@@ -52,7 +56,7 @@ function init()
 	lootedItemsWidget = g_ui.createWidget("ItemWidget")
 	lootWindow:insertChild(nil, lootedItemsWidget)
 
-	ProtocolGame.registerExtendedOpcode(GameServerOpcodes.GameServerLootStatistics, parseLootStatistics)
+	ProtocolGame.registerExtendedOpcode(LOOT_OPCODE, parseServerLoot)
 end
 
 function terminate()
@@ -60,7 +64,7 @@ function terminate()
 
 	disconnect(LocalPlayer, {})
 	disconnect(g_game, {
-		onGameStart = refresh,
+		onGameStart = onPlayerLogin,
 		onGameEnd = closeCustomItem
 	})
 
@@ -70,7 +74,38 @@ function terminate()
 	suppliesUsedWidget:destroy()
 	lootedItemsWidget:destroy()
 	resetLoot()
-	ProtocolGame.unregisterExtendedOpcode(GameServerOpcodes.GameServerLootStatistics)
+	ProtocolGame.unregisterExtendedOpcode(LOOT_OPCODE, parseServerLoot)
+end
+
+function parseServerLoot(protocol, opcode, buffer)
+	local ok, payload = pcall(function() return json.decode(buffer) end)
+	if not ok or type(payload) ~= "table" or payload.action ~= "items" or type(payload.data) ~= "table" then
+		return
+	end
+
+	local category = payload.data.category
+	if (category ~= "supply" and category ~= "loot") or type(payload.data.items) ~= "table" then
+		return
+	end
+
+	for _, entry in ipairs(payload.data.items) do
+		local itemId = tonumber(entry.id)
+		local amount = tonumber(entry.count) or 1
+		if itemId and amount > 0 then
+			-- fluidos sao separados pelo tipo (mana/life), o resto pela quantidade (-1)
+			local fluid = tonumber(entry.fluid) or 0
+			local itemSubType = fluid > 0 and fluid or -1
+			serverItemDatabase:set(category, itemId, itemSubType, {
+				name = entry.name,
+				clientId = tonumber(entry.clientId),
+				clientSub = fluid > 0 and tonumber(entry.sub) or nil,
+				price = tonumber(entry.price) or 0
+			})
+			if acceptLootChanges then
+				addItem(category, amount, itemId, itemSubType)
+			end
+		end
+	end
 end
 
 function parseLootStatistics(protocol, opcode, buffer)
@@ -171,11 +206,11 @@ function addItem(category, amount, itemId, itemSubType)
 end
 
 function moveMoneyBox(index, category, panel, box)
-	if index > 1 and not itemWidget:hasData(category, 2148, 0) then
+	if index > 1 and not itemWidget:hasData(category, 2148, -1) then
 		index = index - 1
 	end
 
-	if index > 2 and not itemWidget:hasData(category, 2152, 0) then
+	if index > 2 and not itemWidget:hasData(category, 2152, -1) then
 		index = index - 1
 	end
 

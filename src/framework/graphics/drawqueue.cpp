@@ -127,7 +127,10 @@ void DrawQueueItemTexturedRect::draw()
 
 bool DrawQueueItemTexturedRect::cache()
 {
-    if (m_dest.size() > m_src.size()) // upscaling may create artifacts
+    // Fora de 1:1 o filtro linear le pixels da textura vizinha no atlas (as texturas ficam
+    // coladas). Com sprites HD isso aparece ao reduzir itens de 64px nos slots de 32px:
+    // bordas sujas / pontos pretos. Nesses casos desenha direto da textura original.
+    if (m_dest.size() != m_src.size())
         return false;
     if (!m_texture->canCache())
         return false;

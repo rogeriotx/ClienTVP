@@ -49,7 +49,10 @@ function itemWidget:addImage(itemWidget, name, itemId, itemSubType, amount)
   itemImage:setTooltip(name)
   itemImage:setItemId(clientId)
   
-  if itemSubType == -1 then
+  local server = serverItemDatabase:get(itemId, itemSubType)
+  if server ~= nil and server.clientSub ~= nil and itemSubType ~= -1 then
+    itemImage:setItemSubType(server.clientSub) -- cor do fluido ja convertida pelo servidor
+  elseif itemSubType == -1 then
     itemImage:setItemCount(amount)
   else
     itemImage:setItemSubType(self:subTypeToColor(itemSubType))

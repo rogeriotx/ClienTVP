@@ -28,6 +28,7 @@
 #include "container.h"
 #include "statictext.h"
 #include <framework/core/eventdispatcher.h>
+#include <framework/platform/platform.h>
 #include <framework/ui/uimanager.h>
 #include <framework/core/application.h>
 #include "luavaluecasts_client.h"
@@ -199,6 +200,9 @@ void Game::processGameStart()
     enableBotCall();
     g_lua.callGlobalField("g_game", "onGameStart");
     disableBotCall();
+
+    // 20 s depois de entrar (mapa, criaturas e UI ja montados): devolve ao Windows as paginas paradas
+    g_dispatcher.scheduleEvent([] { g_platform.trimWorkingSet(); }, 20000);
 
     if (g_game.getFeature(Otc::GameExtendedClientPing)) {
         m_newPingEvent = g_dispatcher.scheduleEvent([] {

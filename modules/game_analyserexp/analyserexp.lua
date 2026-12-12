@@ -5,8 +5,19 @@ local lblExpH
 local lblExpGained
 local lblExpToLvl
 local lblTimeToLevel
+local lblExpBonus
 
 -- local opcode = 22
+
+-- ExpBonus: % total de bonus de experiencia, enviado pelo servidor
+-- (data/lib/custom/exp_bonus.lua + data/scripts/customs/exp_bonus_opcode.lua). JSON {action, data}.
+local EXPBONUS_OPCODE = 114
+
+-- submenu do ExpBonus (fonte de cada bonus): clique em ExpBonus abre/fecha
+local expBonusDetails
+local HEIGHT_COLLAPSED = 177      -- altura da janela (analyserexp.otui)
+local DETAILS_HEIGHT = 128        -- painel expBonusDetails (126) + margin-top (2)
+local DETAILS_SETTING = 'analyserexp_bonusDetails'
 
 local expSpeedEvent, expSessionEvent
 local EXPSESSION = 0
@@ -25,6 +36,7 @@ function init()
   })
   
   -- ProtocolGame.registerExtendedOpcode(opcode, getAnalyser)
+  ProtocolGame.registerExtendedOpcode(EXPBONUS_OPCODE, onExpBonusOpcode)
   
   windowExp = g_ui.loadUI('analyserexp', modules.game_interface.getRightPanel()) 
   windowExp:disableResize()
@@ -40,6 +52,9 @@ function init()
   lblExpGained    = ExpPanel:getChildById('lblExpGained')
   lblExpToLvl     = ExpPanel:getChildById('lblExpToLvl')
   lblTimeToLevel  = ExpPanel:getChildById('lblTimeToLevel')
+  lblExpBonus     = ExpPanel:getChildById('lblExpBonus')
+  expBonusDetails = ExpPanel:getChildById('expBonusDetails')
+  setExpBonus(nil)
 
   refresh()
   g_keyboard.bindKeyPress('Ctrl+X', toggle)
@@ -59,6 +74,7 @@ function terminate()
   })
   
   -- ProtocolGame.unregisterExtendedOpcode(opcode)
+  ProtocolGame.unregisterExtendedOpcode(EXPBONUS_OPCODE, onExpBonusOpcode)
   
   offline()
   windowExp:destroy()
@@ -76,6 +92,7 @@ end
 
 function refresh()
   windowExp:setup()
+  setExpBonusDetailsVisible(g_settings.getBoolean(DETAILS_SETTING, true))
   local player = g_game.getLocalPlayer()
   if not player then return end 
   if expSpeedEvent then expSpeedEvent:cancel() end
@@ -86,10 +103,127 @@ function refresh()
 
   resetExpPanel()
   onExperienceChange(player, player:getExperience())
+  requestExpBonus()
 end
 
 function offline()
   resetExpPanel()
+  setExpBonus(nil)
+end
+
+-- ExpBonus ------------------------------------------------------------------
+
+function requestExpBonus()
+  local protocolGame = g_game.getProtocolGame()
+  if protocolGame then
+    protocolGame:sendExtendedOpcode(EXPBONUS_OPCODE, json.encode({ action = "request" }))
+  end
+end
+
+function onExpBonusOpcode(protocol, code, buffer)
+  local ok, payload = pcall(function() return json.decode(buffer) end)
+  if not ok or type(payload) ~= 'table' or payload.action ~= 'bonus' or type(payload.data) ~= 'table' then
+    return
+  end
+  setExpBonus(payload.data)
+end
+
+-- ate 2 casas (o Codex da valores como 0,2%), sem zeros sobrando: 1.50 -> 1.5, 2.00 -> 2
+local function formatPercent(value)
+  local text = string.format('%.2f', value):gsub('0+$', ''):gsub('%.$', '')
+  return text == '-0' and '0' or text
+end
+
+local function signedPercent(value)
+  value = tonumber(value) or 0
+  if value > 0 then
+    return '+' .. formatPercent(value) .. '%'
+  end
+  return formatPercent(value) .. '%'
+end
+
+local function percentColor(value)
+  value = tonumber(value) or 0
+  if value > 0 then
+    return '#00DC50'
+  elseif value < 0 then
+    return '#E05050'
+  end
+  return '#AFAFAF'
+end
+
+-- fontes do bonus: id da linha no submenu -> campo enviado pelo servidor
+local BONUS_ROWS = {
+  { id = 'bonusStamina', field = 'stamina' },
+  { id = 'bonusPotion',  field = 'potion' },
+  { id = 'bonusClan',    field = 'clan' },
+  { id = 'bonusRing',    field = 'ring' },
+  { id = 'bonusRarity',  field = 'rarity' },
+  { id = 'bonusCast',    field = 'cast' },
+  { id = 'bonusCodex',   field = 'codex' },
+}
+
+function toggleExpBonusDetails()
+  if not expBonusDetails then return end
+  setExpBonusDetailsVisible(not expBonusDetails:isVisible())
+end
+
+function setExpBonusDetailsVisible(visible)
+  if not expBonusDetails or not lblExpBonus then return end
+  g_settings.set(DETAILS_SETTING, visible)
+  expBonusDetails:setVisible(visible)
+  lblExpBonus:setText((visible and '- ' or '+ ') .. 'ExpBonus')
+
+  local height = HEIGHT_COLLAPSED + (visible and DETAILS_HEIGHT or 0)
+  if windowExp:isOn() then
+    -- janela minimizada: aplica a altura quando ela for maximizada
+    windowExp.maximizedHeight = height
+  else
+    windowExp:setHeight(height)
+  end
+end
+
+function setExpBonus(data)
+  -- XP Gain Rate da janela de skills usa o mesmo dado (o opcode 114 so pode ter um dono)
+  if modules.game_skills and modules.game_skills.setXpGainRate then
+    modules.game_skills.setXpGainRate(data)
+  end
+  if not lblExpBonus then return end
+  local value = lblExpBonus:getChildById('value')
+
+  if not data then
+    value:setText('-')
+    value:setColor('#F0C850')
+    lblExpBonus:setTooltip(tr('Bonus de experiencia total no momento. Clique para ver a fonte de cada bonus.'))
+    if expBonusDetails then
+      for _, row in ipairs(BONUS_ROWS) do
+        local rowValue = expBonusDetails:getChildById(row.id):getChildById('value')
+        rowValue:setText('-')
+        rowValue:setColor('#AFAFAF')
+      end
+      local stageValue = expBonusDetails:getChildById('bonusStage'):getChildById('value')
+      stageValue:setText('-')
+      stageValue:setColor('#AFAFAF')
+    end
+    return
+  end
+
+  local total = tonumber(data.total) or 0
+  value:setText(signedPercent(total))
+  value:setColor(percentColor(total))
+  lblExpBonus:setTooltip(tr('Bonus de experiencia total no momento (sem o stage). Clique para abrir/fechar a fonte de cada bonus.'))
+
+  if expBonusDetails then
+    for _, row in ipairs(BONUS_ROWS) do
+      local rowValue = expBonusDetails:getChildById(row.id):getChildById('value')
+      rowValue:setText(signedPercent(data[row.field]))
+      rowValue:setColor(percentColor(data[row.field]))
+    end
+    -- stage do level: multiplicador base, nao entra no total
+    local stageValue = expBonusDetails:getChildById('bonusStage'):getChildById('value')
+    stageValue:setText('x' .. tostring(data.stage or 1))
+    stageValue:setColor('#F0C850')
+  end
 end
 
 function resetExpPanel(restart)
