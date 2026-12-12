@@ -1,11 +1,12 @@
 // cadeado de item bloqueado para o Codex (filho do UIItem, canto superior esquerdo)
 CodexLock < UIWidget
-  size: 8 12
+  size: 12 12
   anchors.top: parent.top
   anchors.left: parent.left
   margin-top: 1
   margin-left: 1
-  image-source: /images/game/actionbar/locked
+  // cadeado proprio 12x12 (o /images/game/actionbar/locked e 8x12, alto e estreito)
+  image-source: /mods/game_codex/images/lock
   phantom: true
   focusable: false
 

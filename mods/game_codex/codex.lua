@@ -39,6 +39,7 @@ local DIFFICULTY_COLORS = { '#5ee05e', '#a8e05e', '#ffd25a', '#ff9a3c', '#ff4b4b
 codexWindow = nil
 codexButton = nil
 
+local defsRetryEvent = nil -- nova tentativa de pedir as definicoes (refresh)
 local defs = nil          -- { stats = {{key, label, suffix, scale, group}}, entries = {...}, sources = {[clientId] = texto} }
 local entriesById = {}
 local categories = {}     -- ordem do menu (sem Favorite)
@@ -161,11 +162,33 @@ local function confirm(message, callback)
     { text = tr('Sim'), callback = function() close() callback() end },
     { text = tr('Nao'), callback = close },
   }, nil, close)
+  if not box then return end
+  -- ordem visual [Sim] [Nao] nos dois clients: o displayGeneralBox do TVP poe o primeiro botao a direita
+  -- e os seguintes a esquerda dele; o do old_pbOT faz o contrario. Aqui os dois ficam iguais.
+  local yes, no
+  local holder = box:getChildById('buttonHolder') or box
+  for _, child in ipairs(holder:getChildren()) do
+    if child:getClassName() == 'UIButton' then
+      if child:getText() == tr('Sim') then yes = child elseif child:getText() == tr('Nao') then no = child end
+    end
+  end
+  if yes and no then
+    yes:setId('codexConfirmYes')
+    no:setId('codexConfirmNo')
+    no:breakAnchors()
+    no:setMarginLeft(0)
+    no:setMarginRight(0)
+    no:addAnchor(AnchorBottom, 'parent', AnchorBottom)
+    no:addAnchor(AnchorRight, 'parent', AnchorRight)
+    yes:breakAnchors()
+    yes:setMarginLeft(0)
+    yes:setMarginRight(10)
+    yes:addAnchor(AnchorBottom, 'codexConfirmNo', AnchorBottom)
+    yes:addAnchor(AnchorRight, 'codexConfirmNo', AnchorLeft)
+  end
   -- a janela do Codex esta travada (so ela recebe clique): a caixa trava por cima dela;
   -- ao fechar, a trava volta para a janela do Codex
-  if box then
-    box:lock()
-  end
+  box:lock()
 end
 
 -- Igual a forja: enquanto a janela do Codex estiver aberta, so ela recebe clique e teclado
@@ -632,6 +655,11 @@ end
 
 local function onDefs(data)
   defs = { stats = data.stats or {}, entries = data.entries or {}, sources = data.sources or {} }
+  if defsRetryEvent then
+    removeEvent(defsRetryEvent)
+    defsRetryEvent = nil
+  end
+  setStatus('')
   entriesById = {}
   categories = {}
   local seen = {}
@@ -736,9 +764,32 @@ local function startTimer()
   end, 1000)
 end
 
+-- Sem as definicoes (reconexao no mesmo personagem, modulo recarregado, parte perdida) o client pede
+-- de novo com force; se nao chegarem em DEFS_RETRY_MS com a janela aberta, pede outra vez.
+local DEFS_RETRY_MS = 4000
+
+local function stopDefsRetry()
+  if defsRetryEvent then
+    removeEvent(defsRetryEvent)
+    defsRetryEvent = nil
+  end
+end
+
 function refresh()
   setStatus('')
-  sendServer({ action = 'open' })
+  stopDefsRetry()
+  if defs then
+    sendServer({ action = 'open' })
+    return
+  end
+  setStatus('Carregando o Codex...')
+  sendServer({ action = 'open', force = true })
+  defsRetryEvent = scheduleEvent(function()
+    defsRetryEvent = nil
+    if not defs and codexWindow and codexWindow:isVisible() and g_game.isOnline() then
+      refresh()
+    end
+  end, DEFS_RETRY_MS)
 end
 
 function show()
@@ -845,6 +896,7 @@ end
 
 local function onGameEnd()
   stopReadyRefresh()
+  stopDefsRetry()
   hide()
   setBlocks({})
 end
@@ -880,6 +932,7 @@ end
 
 function terminate()
   stopTimer()
+  stopDefsRetry()
   stopReadyRefresh()
   if searchEvent then
     removeEvent(searchEvent)
